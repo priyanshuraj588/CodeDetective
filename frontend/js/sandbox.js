@@ -2,7 +2,7 @@
 
 function sandboxRun({id, status, result: r}) {
     const active = ["queued", "running"].includes(status);
-    const label = r.outcome === "failed" ? "Regression failed" : (r.outcome || status);
+    const label = r.comparison || (r.outcome === "failed" ? "Regression failed" : (r.outcome || status));
     const summary = "Run #" + id + " · " + label;
     const cleanup = r.cleanup === "unconfirmed"
         ? `<p class="danger">Cleanup unconfirmed. Inspect ${esc(r.container)} in Docker.</p>`
@@ -11,6 +11,7 @@ function sandboxRun({id, status, result: r}) {
         <summary>${esc(summary)} <small>${esc(r.started || "")}</small></summary>
         ${active ? row(esc(r.message || status), btn("Cancel run", "cancel", id, "secondary")) : ""}
         ${cleanup}
+        ${r.after ? "<h3>Correction · "+esc(r.after.outcome)+" · cleanup "+esc(r.after.cleanup)+"</h3>"+block(r.after.output,"plaintext")+"<small>"+esc(r.after.source_hash)+" "+esc(r.after.container)+"</small><h3>Baseline</h3>" : ""}
         ${r.outcome ? `<p>Exit ${esc(r.exit_code ?? "—")} · ${esc(r.elapsed_ms)} ms · Cleanup ${esc(r.cleanup)} · Output truncated ${r.truncated ? "yes" : "no"}</p>` : ""}
         ${r.output ? block(r.output, "plaintext") : ""}
         ${r.image ? `<small>Image ${esc(r.image)}<br>Source SHA-256 ${esc(r.source_hash)}</small>` : ""}
@@ -26,10 +27,10 @@ async function showSandbox() {
     const controls = s.ready ? `
         <form id="approveDemo" autocomplete="off">
             <p>Generate a one-time approval in the project terminal. It expires in two minutes.</p>
-            <pre>.venv/bin/python -m backend.app.sandbox.approval</pre>
+            <select id="operation" aria-label="Approved operation"><option value="pricing-regression">Baseline only</option><option value="pricing-comparison">Compare baseline and pinned correction</option></select><pre id="command">.venv/bin/python -m backend.app.sandbox.approval</pre>
             <label for="approvalCode">One-time approval code</label>
             <input id="approvalCode" autocomplete="off" type="password" required minlength="32" maxlength="32">
-            <label><input required type="checkbox" id="agree"> I approve one isolated pricing regression run.</label>
+            <label><input required type="checkbox" id="agree"> I approve the selected operation, including a second isolated run for comparison only.</label>
             <button id="runDemo">Run demo check</button>
         </form>` : `<p>${s.enabled ? "Review the rootless Docker setup in docs/setup.md." : "Set CD_SANDBOX_ENABLED=true in .env and restart to opt in."}</p>`;
     render(`<div class="grid"><section class="panel">
@@ -51,15 +52,22 @@ async function showSandbox() {
         <section class="panel mt-3"><h2>Execution history</h2>${list(runs, sandboxRun, "No sandbox runs recorded.")}</section>`);
     if (runs.length) document.querySelector(".run").open = true;
     if (!s.ready) return;
+    $("operation").onchange=()=>{
+        $("command").textContent=".venv/bin/python -m backend.app.sandbox.approval"+($("operation").selectedIndex?" --compare":"");
+        $("agree").checked=false;
+        $("approvalCode").value="";
+    };
     $("approveDemo").onsubmit = async event => {
         event.preventDefault();
         if (busy) return notice("Wait for the active job to finish.");
         const code = $("approvalCode").value;
         const approved = $("agree").checked;
+        const operation=$("operation").value;
         event.target.reset();
+        $("operation").onchange();
         $("runDemo").disabled = true;
         try {
-            await job("/sandbox/runs", {operation: "pricing-regression", approved, code});
+            await job("/sandbox/runs", {operation, approved, code});
         } finally {
             if ($("runDemo")) $("runDemo").disabled = false;
         }

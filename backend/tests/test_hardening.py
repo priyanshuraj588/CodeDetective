@@ -209,3 +209,15 @@ def test_replace_file_with_symlink_before_open(tmp_path, monkeypatch):
     with pytest.raises(OSError):
         scan(root, False, None, print)
     assert path.is_symlink()
+
+
+def test_storage_reserve_denies_before_transfer(tmp_path, monkeypatch):
+    from backend.app.ingestion.indexer import index
+
+    monkeypatch.setattr(settings, "data", tmp_path)
+    monkeypatch.setattr(settings, "disk_reserve", 2**62)
+    monkeypatch.setattr(git_loader, "git", lambda *a, **kw: pytest.fail("unexpected Git call"))
+    with pytest.raises(ValueError, match="storage budget"):
+        git_loader.location("https://github.com/a/repo", True)
+    with pytest.raises(ValueError, match="Low disk space"):
+        index("missing", print)

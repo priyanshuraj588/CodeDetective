@@ -88,6 +88,18 @@ def test_history(client, tmp_path, monkeypatch):
     ]
     data = client.get(f"/api/repositories/{rid}/history?path=sample.py").json()
     assert len(data["commits"]) == 2
+    history_path = f"/api/repositories/{rid}/history"
+    assert (
+        client.get(history_path, params={"path": "sample.py", "base": "HEAD~1"}).status_code == 400
+    )
+    assert (
+        client.get(
+            history_path, params={"path": "sample.py", "base": data["commits"][0]["hash"]}
+        ).json()["diff"]
+        == ""
+    )
+    hits = client.get(f"/api/repositories/{rid}/search?q=change").json()
+    assert hits and "history" in hits[0]["channels"]
     assert "+def price" in data["diff"]
     assert data["changed_symbols"] == ["sample.price"]
     assert "return 1" in data["blame"]

@@ -535,3 +535,64 @@ summary {
 .run small {
     font-weight: 400;
 }
+
+/* Workspace surfaces and focus states */
+:root {
+    color-scheme: dark;
+    --ink: #e7eef8;
+    --accent: #b8aaff;
+    --muted: #acbcd1;
+    --line: #2a384d;
+    --surface: #131e30;
+}
+body {background:#0b1220; overflow-wrap:anywhere}
+aside {background:#101929; border-right:1px solid var(--line); padding-top:18px}
+.brand {margin-bottom:12px}
+nav button {padding:8px 12px}
+nav small {margin-top:14px}
+header, .panel, .stat, dialog {background:var(--surface); box-shadow:none; border-color:var(--line)}
+.panel, .stat, .hero {border-radius:13px}
+header {padding-block:13px}
+#menu,#add {margin-left:0}
+#quick {margin-left:auto}
+#tools {flex-wrap:wrap}
+#revision, .tag, code {background:#252945;color:#c9c3ff}
+button,.primary {background:#6951d8}
+button:hover,.primary:hover {filter:brightness(1.17)}
+.secondary,input,select,textarea {background:#0d1728;color:var(--ink);border-color:#38465e; min-width:0}
+input::placeholder,textarea::placeholder {color:#96a6bf}
+:focus-visible {outline:3px solid #6ce0ca;outline-offset:3px}
+.rowitem, hr, article, footer {border-color:var(--line)}
+.rowitem>* {max-width:100%;min-width:0}
+.hero {background:linear-gradient(110deg,#242448,#383073);border:1px solid #4c4988}
+.hero>svg {pointer-events:none}
+.health {display:flex;align-items:center;gap:14px;flex-wrap:wrap;color:var(--muted);margin:18px 0;font-size:13px}
+.health svg,.health span:first-of-type {color:#65dec9}
+.health button {margin-left:auto}
+.stat .tile {background:#312c58;color:#c0acff}
+.stat:nth-child(2) .tile {background:#173c40;color:#64dfc6}
+.stat:nth-child(3) .tile {background:#1b3459;color:#8dbfff}
+.stat:nth-child(4) .tile {background:#403023;color:#f5bb70}
+#network {background:radial-gradient(#30405a 1px, transparent 1px) 0 0/18px 18px; margin-top:12px; height:clamp(320px,51vh,560px)}
+#notice {background:#27234a;color:#eeeaff;position:sticky;top:0;z-index:3}
+.danger,.rowitem .danger {color:#ffa2a9}
+.sandbox-warning {background:#37291f;color:#fcd59c}
+.browser {display:grid;grid-template-columns:minmax(220px,1fr) minmax(0,3fr);gap:18px}
+#paths {max-height:60vh;overflow:auto}
+pre {max-height:520px;overflow:auto; background:#0d1117;border:1px solid var(--line);border-radius:9px}
+pre code {font-size:13px;line-height:1.72}
+article {padding:17px 0;border-top:1px solid var(--line);min-width:0}
+.grid>* {min-width:0}
+.compact aside {display:none}
+.compact main {margin:0}
+@media(max-width:900px) {
+    .browser {grid-template-columns:minmax(0,1fr)}
+    #paths {max-height:145px}
+    header button span,#revision {display:none}
+    header select {max-width:50%}
+    header {gap:6px}
+    .health {gap:8px}
+    .heading {flex-wrap:wrap}
+    .hero>svg {display:none}
+    .hero p {max-width:100%}
+}
