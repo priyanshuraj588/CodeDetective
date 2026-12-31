@@ -81,7 +81,8 @@ def search(db, rid, query, ctx):
         except (ImportError, RuntimeError, ValueError, OSError):
             logging.getLogger(__name__).warning("Local embeddings unavailable")
     g = network(nodes, edges).to_undirected()
-    seeds = [k for k in nodes if k.split(".")[-1].lower() in query.lower().split()] + hits[:4]
+    words_in_query = set(query.lower().split())
+    seeds = [k for k in nodes if k.split(".")[-1].lower() in words_in_query] + hits[:4]
     lists["graph"] = list(dict.fromkeys([*seeds, *(v for s in seeds for v in sorted(g[s]))]))
     scores = Counter()
     for ranking in lists.values():

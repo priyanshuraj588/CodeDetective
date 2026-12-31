@@ -109,3 +109,58 @@ def test_queue_limit(monkeypatch):
     assert job_manager.request_cancel(1)
     assert job_manager.pending[1].is_set()
     assert not job_manager.request_cancel(99)
+
+
+def test_http_limits(monkeypatch):
+    import httpx
+
+    from backend.app.core.http import read_json
+
+    original = httpx.Client
+    calls = []
+    responses = iter(
+        [
+            httpx.Response(302, headers={"location": "http://localhost/"}),
+            httpx.Response(200, content=b"x" * 512001),
+            httpx.Response(200, json=[]),
+            httpx.Response(200, json={"ok": True}),
+        ]
+    )
+
+    def handler(request):
+        calls.append(request)
+        return next(responses)
+
+    monkeypatch.setattr(
+        httpx, "Client", lambda **kwargs: original(transport=httpx.MockTransport(handler), **kwargs)
+    )
+    url = "https://api.github.com/repos/example/project/issues/1"
+    with pytest.raises(httpx.HTTPStatusError):
+        read_json(url, timeout=2)
+    assert len(calls) == 1
+    with pytest.raises(ValueError, match="limits"):
+        read_json(url, timeout=2)
+    with pytest.raises(TypeError, match="JSON object"):
+        read_json(url, timeout=2)
+    assert read_json(url, timeout=2) == {"ok": True}
+
+
+def test_binary_and_venv_exclusion(tmp_path):
+    v = tmp_path / "nested"
+    v.mkdir()
+    (v / "pyvenv.cfg").touch()
+    (v / "ignored.py").write_text("pass")
+    (tmp_path / "binary.py").write_bytes(b"\x00abc")
+    (tmp_path / "encoded.py").write_bytes(b"\xff")
+    (tmp_path / "nested.txt").write_text("plain")
+    with pytest.raises(ValueError, match="No eligible"):
+        scan(tmp_path, False, None, print)
+
+
+def test_ollama_malformed(monkeypatch):
+    from backend.app.llm import ollama_client
+
+    monkeypatch.setattr(ollama_client, "read_json", lambda *a, **kw: {"models": None})
+    assert not ollama_client.available()
+    with pytest.raises(ValueError, match="quotable"):
+        ollama_client.generate("trace", [{"source_excerpt": "password=example"}])

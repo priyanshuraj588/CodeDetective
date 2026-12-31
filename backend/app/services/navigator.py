@@ -3,6 +3,7 @@ import re
 import httpx
 
 from ..analysis.dependency_graph import impact
+from ..core.http import read_json
 from ..core.security import github, redact
 from ..retrieval.hybrid_search import context, search
 
@@ -15,18 +16,13 @@ def roadmap(db, rid, issue):
         if not match or match[2] in (".", ".."):
             raise ValueError("Use a public GitHub issue link")
         github(issue.rsplit("/issues/", 1)[0])
-        with httpx.Client(timeout=8, trust_env=False) as client:
-            try:
-                data = (
-                    client.get(
-                        f"https://api.github.com/repos/{match[1]}/{match[2]}/issues/{match[3]}"
-                    )
-                    .raise_for_status()
-                    .json()
-                )
-            except httpx.HTTPError as exc:
-                raise ValueError("GitHub issue unavailable") from exc
-        issue = data["title"] + " " + (data.get("body") or "")[:4000]
+        try:
+            data = read_json(
+                f"https://api.github.com/repos/{match[1]}/{match[2]}/issues/{match[3]}", timeout=8
+            )
+            issue = data["title"][:500] + " " + (data.get("body") or "")[:4000]
+        except (httpx.HTTPError, KeyError, ValueError, TypeError) as exc:
+            raise ValueError("GitHub issue unavailable") from exc
     ctx = context(db, rid)
     nodes, edges, _, commits = ctx
     hits, _ = search(db, rid, redact(issue), ctx)

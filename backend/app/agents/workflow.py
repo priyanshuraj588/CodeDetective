@@ -112,6 +112,7 @@ def run(rid, issue, ai, progress):
                         mode = "local AI"
                     except (
                         ValueError,
+                        TypeError,
                         httpx.HTTPError,
                         KeyError,
                         SyntaxError,

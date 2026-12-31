@@ -64,6 +64,8 @@ async def guard(request: Request, call_next):
     return response
 
 
+@app.exception_handler(OverflowError)
+@app.exception_handler(TimeoutError)
 @app.exception_handler(ValueError)
 async def invalid(request, exc):
     return JSONResponse({"detail": "Invalid input or resource limit exceeded"}, 400)
