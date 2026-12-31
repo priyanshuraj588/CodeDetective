@@ -1,19 +1,10 @@
 # Roadmap
 
-The published v0.1.0 pre-release established static analysis and investigation replay. The v0.2.0 restricted pre-release adds a restricted, hash-pinned pricing demo, authorization and hardening. See the [release notes](docs/releases/v0.2.0.md) for verified and outstanding checks.
+The published baseline is the [v0.2.0 restricted pre-release](docs/releases/v0.2.0.md). The current development branch targets v1.0.0. The [issue review](docs/reviews/completion.md#remaining-acceptance-work) lists evidence and unverified acceptance criteria for all ten open issues.
 
-## Proposed v0.3.0 focus
+1. **P0 · #1 and #8** Review the comparison policy and runner recovery before separately approved live tests. Address hard resource quotas and package integrity.
+2. **P1 · #2–4** Validate the two-run demo, archive controlled experiments and design a pinned historical fixture set before enabling bisection.
+3. **P1 · #5–7** Verify a trusted local encoder and FAISS, then evaluate retrieval on redistributable fault cases.
+4. **P2 · #9–10** Profile larger inputs, bound API responses and test keyboard use, interruption and recovery.
 
-Prioritize resource isolation and failure recovery. Keep execution demo-only. Track live cancellation and resource pressure, daemon-loss recovery, orphan reconciliation and multi-worker authorization in #1. Track hard quotas, parser isolation, dependency artifact hash locking and handling of historical sensitive data in #8. Live testing requires separate approval.
-
-| Priority | Remaining milestone | Prerequisites |
-| --- | --- | --- |
-| P0 | [Security hardening](https://github.com/priyanshuraj588/CodeDetective/issues/8) | Hard transfer and disk quotas, parser isolation review, private reporting workflow |
-| P0 | [Restricted runner](https://github.com/priyanshuraj588/CodeDetective/issues/1) | Live failure-path tests under separate approval, orphan reconciliation and isolation review before expanding scope |
-| P1 | Proof Before Patch and automated Git bisection | A reviewed execution boundary and reproducible regression cases |
-| P1 | Counterfactual debugging | Comparable baseline and patch runs |
-| P1 | Verify embeddings and FAISS | CPU memory measurements and deterministic fallback checks |
-| P1 | Real-world fault-localization evaluation | Reproducible dataset and ranking protocol |
-| P2 | Performance and accessibility | Profiling data and representative navigation tasks |
-
-The [original issue drafts](docs/issues.md) record initial acceptance criteria. Milestones do not authorize execution, publication or changes to any developer checkout.
+No milestone authorizes execution, publication or checkout changes.

@@ -2,7 +2,7 @@
 
 ## Scope and threat model
 
-This branch exposes one operation, `pricing-regression`. The bundled Python function is first-party code pinned by SHA-256. The HTTP interface has no fields for source, directory, image, arguments or shell text. Opening the screen, indexing a project, asking the model a question or installing Docker cannot start the demo.
+This branch accepts `pricing-regression` or `pricing-comparison`. Each code is bound to its operation. The bundled Python function is first-party code pinned by SHA-256. The HTTP interface has no fields for source, directory, image, arguments or shell text. Opening the screen, indexing a project, asking the model a question or installing Docker cannot start the demo.
 
 Treat imported repositories, Git history, logs, issue text, model output, browser requests and container output as untrusted. Protect the original checkout, host credentials, private services and local machine resources. Threats include coercing a local service through another website, injecting a different command, swapping the demo, exposing host files and leaving a runaway process.
 
@@ -33,8 +33,14 @@ Trust the local developer account, application code, installed binaries, private
 
 ## Verification and residual risk
 
-One authorized browser run on Debian 13 with rootless Docker 29.10.2 passed the runtime policy checks, reported the expected failed assertion (exit 1) and confirmed removal. A separate Docker listing found no labeled container. The execution time recorded was 771 ms. This test observed the configured limits through cgroup files and network interfaces. It did not exhaust resources or attempt external traffic.
+A prior v0.2.0 authorized browser run on Debian 13 with rootless Docker 29.10.2 passed the runtime policy checks, reported the expected failed assertion (exit 1) and confirmed removal. A separate Docker listing found no labeled container. The execution time recorded was 771 ms. This test observed the configured limits through cgroup files and network interfaces. It did not exhaust resources or attempt external traffic.
 
 Mocked tests cover missing Docker, missing image, insufficient isolation, tampered inputs, denial, one-time use, cancellation, timeout, overflow and cleanup errors. These are not live stress or kernel-escape tests. The worker deadlines are separate, so 15 seconds is not an end-to-end request deadline. Forced server termination or daemon loss can leave an orphan. Inspect the rootless context with `docker ps -a --filter label=io.codedetective.demo=pricing-v1` if cleanup is uncertain. Review ownership before manual removal.
 
-Docker shares the kernel. Rootless mode reduces host privilege but cannot eliminate kernel or runtime vulnerabilities. A pinned digest fixes identity and requires deliberate updates as vulnerabilities are discovered. Review the Dockerfile and image provenance before updating the digest. Do not extend this runner to arbitrary repositories. Future work includes crash reconciliation, stronger isolation evaluation, hard transfer quotas and live failure-path testing under separate approval.
+Docker shares the kernel. Rootless mode reduces host privilege but cannot eliminate kernel or runtime vulnerabilities. A pinned digest fixes identity and requires deliberate updates as vulnerabilities are discovered. Review the Dockerfile and image provenance before updating the digest. Do not extend this runner to arbitrary repositories. Future work includes recovery without an intact journal, stronger isolation evaluation, hard transfer quotas and live failure-path testing under separate approval.
+
+## Comparison and interrupted runs
+
+The comparison code permits at most two fresh containers with the same regression. Only a verified policy marker, baseline assertion failure and confirmed removal permit the second run. The application derives the correction from the pinned bytes using one fixed substitution and checks a second SHA-256. The API never consumes a diff. The baseline outcome remains separate from the nested after result. Inspect each result for cancellation, timeout or unconfirmed cleanup. Comparison results live in sandbox history independently of investigation reports.
+
+Separate Linux file locks serialize one-time token consumption and execution per private data directory. The runner records a unique name in .active-demo before creation. When enabled, startup and the next approved run retry cleanup of that name with the pricing label, removing by container ID. Uncertain recovery blocks that run. Missing journals, power loss, concurrent daemon changes and containers created by earlier versions still require manual review. Live recovery and comparison are unverified.

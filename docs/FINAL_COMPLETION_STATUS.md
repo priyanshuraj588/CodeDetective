@@ -1,11 +1,8 @@
 # Completion checkpoint
 
-Branch feat/v1.0.0-project-completion from e0d8aa1. Baseline 86 passed, 90.67% statements. Issues #1–10 reviewed. No live demo execution or publication authorized. CPU encoder and FAISS missing.
+Branch feat/v1.0.0-project-completion from e0d8aa1. Proposed development pre-release. No publication.
 
-Next steps are resource limits and recovery, retrieval and investigation, interactive views, browser checks and release review.
-
-Resource checkpoint complete. Parser isolation, soft clone budgets, indexed queries and journal recovery pass 89 tests at 89.74%. Recovery is mock-tested only. Next implement retrieval and review.
-
-Retrieval and review checkpoint complete. 92 tests pass at 90.83%. Synthetic vectors and two-container comparison mock-tested. Next integrate dashboard and verify in Chrome.
-
-Dashboard checkpoint complete. Chrome tests 2 passed. Core 93 passed at 91.18%. Local Qwen accepted a proposal. Benchmark recorded. Next document scope and release gates.
+- Baseline 86 tests at 90.67%. Resource checks and recovery ec9835e. Retrieval and comparison ffe9b23. Workspace, browser tests and benchmarks 24c7431.
+- Final 93 tests at 91.18%, two additional Chrome tests, Ruff, Bandit medium/high, pip check and pinned-list audits passed. Local Qwen returned a validated proposal. Synthetic vector and Docker operations were mock-tested.
+- Preview used CD_DATA=data/completion-demo and CD_PORT=8010 with sandbox disabled. Port 8000 was occupied. The existing database was left alone.
+- Next review the [draft PR and issue gates](reviews/completion.md). Obtain approval before live Docker comparison or recovery tests and large downloads. Encoder, FAISS, real-world evaluation, automated bisection, hard quotas and controlled counterfactual experiments remain open. See [release notes](releases/completion.md).

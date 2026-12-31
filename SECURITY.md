@@ -16,11 +16,11 @@ Follow the [backup and re-index procedure](docs/releases/v0.2.0.md#upgrade-from-
 
 ## Execution boundary
 
-The v0.2.0 restricted pre-release adds an optional, disabled-by-default [restricted demo](docs/sandbox-security.md). Only a specific hash-pinned first-party function can run after explicit local authorization. Imported projects and AI-generated patches remain ineligible. A source citation or a valid diff cannot prove a fix.
+The v0.2.0 restricted pre-release adds an optional, disabled-by-default [restricted demo](docs/sandbox-security.md). Only the hash-pinned first-party pricing baseline and, under separate comparison consent, its pinned correction may run. Imported projects and AI-generated patches remain ineligible. A source citation or a valid diff cannot prove a fix.
 
 The Docker group can give root-equivalent access to the host. Do not add the application account to it. The demo requires [rootless Docker](https://docs.docker.com/engine/security/rootless/) with a local user socket, cgroup v2 and seccomp. Protect that socket as carefully as your user account. The container shares the host kernel and is unsuitable for running arbitrary untrusted code.
 
-Use a single worker. Approval consumption uses an in-process lock. A crash or daemon outage can interrupt cleanup. Follow the [recovery guidance](docs/sandbox-security.md) and inspect cleanup status before another run.
+Use a single worker. Approval consumption and execution use separate nonblocking Linux file locks in the private data directory. Enabled startup retries cleanup of a journalled container after name and label checks. A crash or daemon outage can interrupt cleanup. Follow the [recovery guidance](docs/sandbox-security.md) and inspect cleanup status before another run.
 
 ## Reporting
 

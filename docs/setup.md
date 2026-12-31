@@ -29,6 +29,8 @@ Copy .env.example to .env only if .env does not already exist. Restart the serve
 | CD_MAX_FILE | 300000 | Per-file byte threshold |
 | CD_MAX_BYTES | 16000000 | Combined eligible input byte limit |
 | CD_MAX_CLONE_BYTES | 128000000 | Sampled temporary clone byte threshold |
+| CD_CLONE_BUDGET | 512000000 | Soft aggregate bytes for managed clones plus incoming packs |
+| CD_DISK_RESERVE | 256000000 | Free byte check before indexing and during cloning |
 | CD_SANDBOX_ENABLED | false | Permit approval for the fixed pricing demo |
 | CD_MODEL | qwen2.5-coder:1.5b | Installed local Ollama tag |
 
@@ -119,3 +121,11 @@ data/audit/venv/bin/pip-audit -r requirements-dev.txt --no-deps --disable-pip
 ```
 
 This checks known advisories. It does not verify artifact hashes or cover the image, frontend libraries or OS packages.
+
+## Upgrade and troubleshooting
+
+Stop the previous instance before upgrading its database. Back up the complete private data directory while stopped. Run `./scripts/run.sh` to migrate through aa17 (indexes) and aa18 (vectors). Check `.venv/bin/alembic current` for aa18. Re-index repositories with legacy source policies. The previous file-based vector cache is ignored and retained. Use a separate empty CD_DATA directory for a clean trial. Never run two workers on a shared data directory.
+
+If port 8000 is busy, use `CD_PORT=8010 CD_DATA=data/trial ./scripts/run.sh` from the shell and open http://127.0.0.1:8010. If indexing fails, check available space, folder approval, parser complexity and size limits. Large directories can exceed the cooperative 180-second deadline. If inference fails, inspect report diagnostics and check the exact model tag with Ollama. An empty timeline for a plain folder is expected.
+
+For a separately approved two-run check select **Compare baseline and pinned correction** in Sandbox. Issue the matching code with `.venv/bin/python -m backend.app.sandbox.approval --compare`. Review both cleanup states. A successful run tests only the bundled pricing input. This new workflow has only been tested with mocked Docker.

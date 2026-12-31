@@ -37,3 +37,7 @@ Do not force-push or rewrite published history without explicit maintainer appro
 - Open a pull request targeting main. Include the checks you ran and any gaps.
 
 Release maintainers should verify a clean checkout, review the destination and visibility, then obtain publication approval before pushing a release commit and annotated version tag.
+
+## Local integration checks
+
+With Chrome installed, run `.venv/bin/pytest backend/tests/check_workspace.py backend/tests/check_evidence_ui.py`. These optional tests use synthetic data and mock unavailable services. Use `.venv/bin/python -m scripts.benchmark` for the [offline benchmark](docs/benchmarks.md). Review all screenshots for personal data before staging them.

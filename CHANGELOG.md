@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased · v1.0.0 target
+
+- Add source browsing, neighborhood graphs, impact classes, revision comparisons, static alternatives, replay comparison and Markdown downloads.
+- Add conditional vector persistence, history ranking and repository indexes. See [migration instructions](docs/setup.md#upgrade-and-troubleshooting).
+- Isolate ingestion parsers, check storage and journal restricted demo runs. The optional pinned comparison and crash recovery have mock coverage only.
+
 ## 0.2.0 — Security hardening and restricted test sandbox (restricted pre-release)
 
 - Added a disabled-by-default, rootless Docker pricing check for a single verified demo source file. Added per-run local authorization, resource checks, cleanup and execution history.
