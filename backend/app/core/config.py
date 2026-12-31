@@ -7,6 +7,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="CD_", env_file=".env")
     data: Path = Path("data")
     approved: list[Path] = [Path("examples/buggy-demo-repository")]
+    sandbox_enabled: bool = False
     max_clone_bytes: int = 128_000_000
     max_bytes: int = 16_000_000
     max_files: int = 3000
