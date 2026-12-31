@@ -385,3 +385,71 @@ def test_legacy_export_and_replay(client):
     for item in (first, second):
         assert item["redacted"] and item["verification_status"] == "redacted"
         assert item["displayed_content_hash"] == sha256(item["source_excerpt"].encode()).hexdigest()
+
+
+def test_review_and_markdown(client):
+    base = "/api/repositories/" + str(
+        wait(
+            client,
+            client.post("/api/repositories", json={"source": "examples/buggy-demo-repository"}),
+        )["repository"]
+    )
+    assert client.get(base + "/source", params={"path": "../pricing.py"}).status_code == 404
+    src = client.get(base + "/source", params={"path": "pricing.py"}).json()
+    assert "subtotal - percent" in src["body"]
+    job = wait(
+        client,
+        client.post(
+            base + "/investigations",
+            json={
+                "issue": "Why does discount_total(200, 10) return 190 instead of 180? <img> password=privateValue"
+            },
+        ),
+    )
+    path = "/api/reports/" + str(job["investigation"])
+    review = client.get(path).json()["review"]
+    assert review["baseline"] == src["digest"]
+    assert "+++ b/pricing.py" in review["diff"] and len(review["alternatives"]) == 2
+    assert review["tests"] and review["status"] == "unverified"
+    md = client.get(path + "/markdown").text
+    assert "privateValue" not in md and "<img>" not in md and "SHA-256" in md and "Prediction" in md
+
+
+def test_vector_cache_isolation(client, monkeypatch, tmp_path):
+    from sqlalchemy import text
+
+    from backend.app.database.connection import Session
+    from backend.app.retrieval import vectors
+
+    batches = []
+
+    class Encoder:
+        def encode(self, items, **kwargs):
+            batches.append(items)
+            return [[1.0, 0.0] if "orange" in x else [0.0, 1.0] for x in items]
+
+    monkeypatch.setattr(vectors, "encoder", lambda _: Encoder())
+    monkeypatch.setattr(settings, "embeddings", tmp_path)
+    roots = [tmp_path / "left", tmp_path / "right"]
+    monkeypatch.setattr(settings, "approved", roots)
+
+    def load(root):
+        return "/api/repositories/" + str(
+            wait(client, client.post("/api/repositories", json={"source": str(root)}))["repository"]
+        )
+
+    for root in roots:
+        root.mkdir()
+        (root / "fruit.py").write_text(f"def {root.name}(): return 'orange'\n")
+        base = load(root)
+        for _ in range(2):
+            hits = client.get(base + "/search?q=orange").json()
+            assert all(
+                "semantic" in hit["channels"] and root.name in hit["excerpt"] for hit in hits
+            )
+    assert len(batches) == 6
+    (root / "fruit.py").write_text("def changed(): return 2\n")
+    load(root)
+    with Session() as db:
+        assert db.scalar(text("SELECT count(*) FROM vectors")) == 1
+    assert client.get(base + "/search?q=orange").json()[0]["id"].startswith("fruit")

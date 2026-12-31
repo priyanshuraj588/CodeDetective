@@ -227,3 +227,25 @@ def test_overlapping_approval_and_runner_denied(sandbox):
         executor.authorize(code)(Mock())
     assert not approval.consume(code)
     sandbox.assert_not_called()
+
+
+def test_comparison_separate_consent_and_payloads(sandbox):
+    baseline = approval.issue()
+    with pytest.raises(PermissionError):
+        executor.authorize(baseline, approval.COMPARE)
+    engine = sandbox.side_effect
+
+    def simulate(args, **kwargs):
+        if args[0] == "start" and kwargs["stdin"] == policy.payload(True):
+            return 0, b"Policy verified: mock\nPASS: pricing regression"
+        return engine(args, **kwargs)
+
+    sandbox.side_effect = simulate
+    task = executor.authorize(approval.issue(approval.COMPARE), approval.COMPARE)
+    result = task(Mock())
+    assert result["outcome"] == "failed" and result["after"]["outcome"] == "passed"
+    assert result["after"]["source_hash"] == policy.FIXED_DIGEST
+    assert result["comparison"] == "regression passed after correction"
+    assert len({c.args[0][-1] for c in sandbox.call_args_list if c.args[0][0] == "start"}) == 2
+    with pytest.raises(ValueError):
+        policy.correction(b"other")

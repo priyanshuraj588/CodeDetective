@@ -24,33 +24,11 @@ def context(db, rid):
 
 
 def semantic(query, nodes, files):
-    import numpy as np
-    from sentence_transformers import SentenceTransformer
+    from .vectors import retrieve
 
-    model = SentenceTransformer(
-        str(settings.embeddings), device="cpu", local_files_only=True, trust_remote_code=False
-    )
-    cache = settings.data / "embeddings" / digest(str(settings.embeddings))
-    cache.mkdir(parents=True, exist_ok=True)
-    vectors = []
-    for n in nodes.values():
-        body = excerpt(n, files)
-        path = cache / (digest(body) + ".npy")
-        if not path.exists():
-            np.save(path, model.encode(body, normalize_embeddings=True))
-        vectors.append(np.load(path, allow_pickle=False))
-    matrix = np.asarray(vectors, dtype="float32")
-    q = model.encode([query], normalize_embeddings=True)
-    try:
-        import faiss
-
-        index = faiss.IndexFlatIP(matrix.shape[1])
-        index.add(matrix)
-        ids = index.search(q, min(20, len(matrix)))[1][0]
-    except ImportError:
-        ids = np.argsort(-(matrix @ q[0]))[:20]
     names = list(nodes)
-    return [names[i] for i in ids]
+    chunks = [(files[n["path"]], excerpt(n, files)[:4000]) for n in nodes.values()]
+    return [names[i] for i in retrieve(query, chunks)]
 
 
 def excerpt(n, files):
@@ -58,7 +36,7 @@ def excerpt(n, files):
 
 
 def search(db, rid, query, ctx):
-    nodes, edges, files, _ = ctx
+    nodes, edges, files, commits = ctx
     words = list(dict.fromkeys(re.findall(r"\w{2,}", query.lower().replace("_", " "))))[:32]
     if not words:
         return [], []
@@ -83,12 +61,23 @@ def search(db, rid, query, ctx):
     if settings.embeddings:
         try:
             lists["semantic"] = semantic(redact(query), nodes, files)
-        except (ImportError, RuntimeError, ValueError, OSError):
+        except Exception:  # noqa: BLE001 - Optional encoder failures must leave lexical retrieval usable.
             logging.getLogger(__name__).warning("Local embeddings unavailable")
     g = network(nodes, edges).to_undirected()
     words_in_query = set(query.lower().split())
     seeds = [k for k in nodes if k.split(".")[-1].lower() in words_in_query] + hits[:4]
     lists["graph"] = list(dict.fromkeys([*seeds, *(v for s in seeds for v in sorted(g[s]))]))
+    matching = {
+        path
+        for c in commits
+        if identifiers.intersection(re.findall(r"\w+", c["message"].lower()))
+        - {"the", "a", "an", "for", "to", "in", "is", "of", "and"}
+        for path in c["files"]
+    }
+    if matching:
+        lists["history"] = sorted(
+            (k for k, n in nodes.items() if n["path"] in matching), key=priority
+        )[:20]
     scores = Counter()
     for ranking in lists.values():
         for i, k in enumerate(ranking, 1):
@@ -96,6 +85,9 @@ def search(db, rid, query, ctx):
     return [
         dict(
             nodes[k],
+            repository_id=rid,
+            commit_hash=db.get(Repository, rid).head,
+            content_hash=digest(excerpt(nodes[k], files)),
             score=round(score, 5),
             channels=[c for c, lst in lists.items() if k in lst],
             excerpt=excerpt(nodes[k], files)[:2500],

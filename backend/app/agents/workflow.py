@@ -12,6 +12,7 @@ from ..evidence.integrity import project_report
 from ..evidence.validator import evidence
 from ..llm.ollama_client import available, generate, review
 from ..retrieval.hybrid_search import context, search
+from ..services.review import review as static_review
 
 
 class State(TypedDict, total=False):
@@ -148,6 +149,7 @@ def run(rid, issue, ai, progress):
         step("Archive report")
         report = dict(
             **state,
+            review=static_review(state, files),
             issue=issue,
             commit_hash=repo.head,
             repository_id=rid,

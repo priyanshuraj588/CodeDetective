@@ -51,14 +51,26 @@ print("PASS: pricing regression",flush=True)
 """
 
 
-def payload():
+FIXED_DIGEST = "4f4eeb9d7fdb400b18e6e5459ccae71acfa3fa10e4369112d149d701a19d93cd"
+
+
+def correction(body):
+    if hashlib.sha256(body).hexdigest() != DIGEST:
+        raise ValueError("Unexpected baseline")
+    fixed = body.replace(b"subtotal - percent", b"subtotal - subtotal * percent / 100")
+    if hashlib.sha256(fixed).hexdigest() != FIXED_DIGEST:
+        raise ValueError("Unexpected correction")
+    return fixed
+
+
+def payload(fixed=False):
     if SOURCE.resolve() != SOURCE or not SOURCE.is_file() or SOURCE.stat().st_size > 4096:
         raise ValueError("Untrusted demo location")
     with os.fdopen(os.open(SOURCE, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as source:
         body = source.read(4097)
     if hashlib.sha256(body).hexdigest() != DIGEST:
         raise ValueError("Demo hash mismatch")
-    return PREAMBLE + body + REGRESSION
+    return PREAMBLE + (correction(body) if fixed else body) + REGRESSION
 
 
 def plan():

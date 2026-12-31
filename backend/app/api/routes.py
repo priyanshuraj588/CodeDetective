@@ -4,7 +4,7 @@ import re
 import shutil
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
@@ -21,6 +21,7 @@ from ..ingestion.source_security import POLICY_VERSION
 from ..llm.ollama_client import available
 from ..retrieval.hybrid_search import context, search
 from ..services.job_manager import pending, request_cancel, submit
+from ..services.review import markdown
 
 router = APIRouter(prefix="/api")
 DB = Depends(session)
@@ -42,6 +43,10 @@ def health(db=DB):
         "available": available(),
         "approved": list(map(str, settings.approved)),
         "sandbox": settings.sandbox_enabled,
+        "disk_free_mib": shutil.disk_usage(settings.data).free // 1048576,
+        "max_files": settings.max_files,
+        "jobs": len(pending),
+        "semantic_configured": bool(settings.embeddings),
     }
 
 
@@ -73,6 +78,17 @@ def remove(rid: int, db=DB):
     db.delete(repo)
     db.commit()
     return {"deleted": rid}
+
+
+@router.get("/repositories/{rid}/source")
+def source_file(rid: int, path: str = Query(max_length=1024), db=DB):
+    repo = get(db, Repository, rid)
+    if repo.meta.get("source_policy") != POLICY_VERSION:
+        raise HTTPException(409, "Re-index required")
+    file = db.query(File).filter_by(repo=rid, path=path).first()
+    if not file:
+        raise HTTPException(404, "Unknown indexed file")
+    return {"path": path, "body": file.body, "digest": file.digest, "head": repo.head}
 
 
 @router.get("/repositories/{rid}/graph")
@@ -134,6 +150,15 @@ def list_reports(rid: int, db=DB):
         {"id": r.id, "issue": redact(r.report["issue"])[:100], "status": redact(r.report["status"])}
         for r in db.query(Investigation).filter_by(repo=rid).order_by(Investigation.id.desc())
     ]
+
+
+@router.get("/reports/{key}/markdown")
+def export_markdown(key: int, db=DB):
+    report = project_report(get(db, Investigation, key).report)
+    return PlainTextResponse(
+        markdown(report),
+        headers={"Content-Disposition": f'attachment; filename="investigation-{key}.md"'},
+    )
 
 
 @router.get("/reports/{key}")

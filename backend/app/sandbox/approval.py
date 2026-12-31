@@ -11,6 +11,7 @@ from tempfile import NamedTemporaryFile
 from ..core.config import settings
 
 OPERATION = "pricing-regression"
+COMPARE = "pricing-comparison"
 TTL = 120
 
 
@@ -22,8 +23,8 @@ def _directory():
     return path
 
 
-def _digest(code):
-    return hashlib.sha256((OPERATION + ":" + code).encode()).hexdigest()
+def _digest(code, operation):
+    return hashlib.sha256((operation + ":" + code).encode()).hexdigest()
 
 
 @contextmanager
@@ -33,19 +34,19 @@ def exclusive(name):
         yield
 
 
-def issue():
+def issue(operation=OPERATION):
     if not settings.sandbox_enabled:
         raise PermissionError("Sandbox is disabled")
     code = secrets.token_urlsafe(24)
     folder = _directory()
     with NamedTemporaryFile(mode="w", dir=folder, delete=False) as f:
-        f.write(_digest(code))
+        f.write(_digest(code, operation))
     with exclusive("issue.lock"):
         os.replace(f.name, folder / "current")
     return code
 
 
-def consume(code):
+def consume(code, operation=OPERATION):
     if not settings.sandbox_enabled:
         return False
     try:
@@ -53,7 +54,7 @@ def consume(code):
             path = _directory() / "current"
             if path.is_symlink() or not 0 <= time.time() - path.stat().st_mtime < TTL:
                 return False
-            if not secrets.compare_digest(path.read_text(), _digest(code)):
+            if not secrets.compare_digest(path.read_text(), _digest(code, operation)):
                 return False
             path.unlink()
             return True
@@ -64,5 +65,15 @@ def consume(code):
 if __name__ == "__main__":
     if not settings.sandbox_enabled:
         raise SystemExit("Enable CD_SANDBOX_ENABLED in .env first.")
-    print("One pricing regression in rootless Docker. Expires in 120 seconds.")
-    print(issue())
+    import argparse
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--compare", action="store_true")
+    compare = parser.parse_args().compare
+    print(
+        "Two isolated pricing checks (baseline and fixed)."
+        if compare
+        else "One baseline pricing check.",
+        "Expires in 120 seconds.",
+    )
+    print(issue(COMPARE if compare else OPERATION))

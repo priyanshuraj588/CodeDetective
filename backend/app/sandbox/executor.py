@@ -12,8 +12,8 @@ from threading import Lock
 from ..core.config import settings
 from ..core.process import bounded
 from ..core.security import redact
-from .approval import OPERATION, consume, exclusive
-from .policy import DIGEST, IMAGE, LIMITS, payload, plan
+from .approval import COMPARE, OPERATION, consume, exclusive
+from .policy import DIGEST, FIXED_DIGEST, IMAGE, LIMITS, payload, plan
 
 ERRORS = (OSError, ValueError, OverflowError, TypeError)
 
@@ -142,9 +142,9 @@ def reconcile():
     return True
 
 
-def authorize(code):
+def authorize(code, operation=OPERATION):
     """Only a locally issued one-time code may mint a runnable job."""
-    if not consume(code):
+    if operation not in (COMPARE, OPERATION) or not consume(code, operation):
         raise PermissionError("Approval required")
     used = False
     guard = Lock()
@@ -158,12 +158,27 @@ def authorize(code):
         with exclusive("runner.lock"):
             if not recover():
                 raise ValueError("Previous cleanup pending")
-            return _execute(progress)
+            before = _execute(progress)
+            if operation == OPERATION:
+                return before
+            before["operation"] = operation
+            before["comparison"] = "inconclusive"
+            if before["outcome"] == "failed" and before["cleanup"] == "confirmed":
+                after = _execute(progress, True)
+                before["after"] = after
+                before["comparison"] = (
+                    "regression passed after correction"
+                    if after["outcome"] == "passed" and after["cleanup"] == "confirmed"
+                    else "failure persists"
+                    if after["outcome"] == "failed"
+                    else "inconclusive"
+                )
+            return before
 
     return run
 
 
-def _execute(progress):
+def _execute(progress, fixed=False):
     start = time.monotonic()
     result = {
         "operation": OPERATION,
@@ -177,6 +192,8 @@ def _execute(progress):
         "truncated": False,
         "cleanup": "not needed",
     }
+    if fixed:
+        result.update(source_hash=FIXED_DIGEST, operation="pricing-correction")
     name, args = plan()
     created = False
     try:
@@ -185,7 +202,7 @@ def _execute(progress):
         if not state["ready"]:
             result["output"] = state["reason"]
             return result
-        script = payload()
+        script = payload(fixed)
         progress("Creating disposable container")
         journal = settings.data / ".active-demo"
         journal.write_text(name)
