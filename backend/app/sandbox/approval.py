@@ -1,4 +1,4 @@
-"""A one-time approval for the only supported operation. No token retrieval API."""
+"""A one-time approval bound to a single supported operation. No token retrieval API."""
 
 import fcntl
 import hashlib
@@ -12,6 +12,8 @@ from ..core.config import settings
 
 OPERATION = "pricing-regression"
 COMPARE = "pricing-comparison"
+BISECT = "pricing-bisect"
+COUNTER = "pricing-counterfactual"
 TTL = 120
 
 
@@ -68,12 +70,15 @@ if __name__ == "__main__":
     import argparse
 
     parser = argparse.ArgumentParser()
-    parser.add_argument("--compare", action="store_true")
-    compare = parser.parse_args().compare
+    options = parser.add_mutually_exclusive_group()
+    options.add_argument("--compare", action="store_const", dest="operation", const=COMPARE)
+    options.add_argument("--bisect", action="store_const", dest="operation", const=BISECT)
+    options.add_argument("--counterfactual", action="store_const", dest="operation", const=COUNTER)
+    operation = parser.parse_args().operation or OPERATION
     print(
-        "Two isolated pricing checks (baseline and fixed)."
-        if compare
-        else "One baseline pricing check.",
-        "Expires in 120 seconds.",
+        operation,
+        "· maximum isolated checks",
+        {OPERATION: 1, COMPARE: 2, COUNTER: 2, BISECT: 4}[operation],
+        "· expires in 120 seconds",
     )
-    print(issue(COMPARE if compare else OPERATION))
+    print(issue(operation))

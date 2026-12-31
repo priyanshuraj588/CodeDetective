@@ -12,7 +12,8 @@ from threading import Lock
 from ..core.config import settings
 from ..core.process import bounded
 from ..core.security import redact
-from .approval import COMPARE, OPERATION, consume, exclusive
+from .approval import BISECT, COMPARE, COUNTER, OPERATION, consume, exclusive
+from .bisection import bisect_demo
 from .policy import DIGEST, FIXED_DIGEST, IMAGE, LIMITS, payload, plan
 
 ERRORS = (OSError, ValueError, OverflowError, TypeError)
@@ -36,6 +37,12 @@ def docker(args, **kwargs):
 def status():
     data = {
         "enabled": settings.sandbox_enabled,
+        "command": (
+            "CD_DATA=data/completion-demo CD_SANDBOX_ENABLED=true "
+            if settings.data == Path("data/completion-demo")
+            else ""
+        )
+        + ".venv/bin/python -m backend.app.sandbox.approval",
         "docker": False,
         "ready": False,
         "image": IMAGE,
@@ -144,7 +151,7 @@ def reconcile():
 
 def authorize(code, operation=OPERATION):
     """Only a locally issued one-time code may mint a runnable job."""
-    if operation not in (COMPARE, OPERATION) or not consume(code, operation):
+    if operation not in (COMPARE, OPERATION, BISECT, COUNTER) or not consume(code, operation):
         raise PermissionError("Approval required")
     used = False
     guard = Lock()
@@ -158,12 +165,27 @@ def authorize(code, operation=OPERATION):
         with exclusive("runner.lock"):
             if not recover():
                 raise ValueError("Previous cleanup pending")
+            if operation == BISECT:
+                return bisect_demo(progress, _execute)
             before = _execute(progress)
             if operation == OPERATION:
                 return before
             before["operation"] = operation
             before["comparison"] = "inconclusive"
             if before["outcome"] == "failed" and before["cleanup"] == "confirmed":
+                if operation == COUNTER:
+                    after = _execute(progress, fractional=True)
+                    before["after"] = after
+                    before["prediction"] = "Fractional input alone yields 199.9 instead of 180"
+                    if (
+                        after["cleanup"] == "confirmed"
+                        and after["outcome"] == "failed"
+                        and "expected 180, got 199.9" in after["output"]
+                    ):
+                        before["comparison"] = (
+                            "Prediction observed · input change did not fix this case"
+                        )
+                    return before
                 after = _execute(progress, True)
                 before["after"] = after
                 before["comparison"] = (
@@ -178,7 +200,7 @@ def authorize(code, operation=OPERATION):
     return run
 
 
-def _execute(progress, fixed=False):
+def _execute(progress, fixed=False, fractional=False):
     start = time.monotonic()
     result = {
         "operation": OPERATION,
@@ -192,6 +214,8 @@ def _execute(progress, fixed=False):
         "truncated": False,
         "cleanup": "not needed",
     }
+    if fractional:
+        result.update(operation="pricing-fractional")
     if fixed:
         result.update(source_hash=FIXED_DIGEST, operation="pricing-correction")
     name, args = plan()
@@ -202,7 +226,7 @@ def _execute(progress, fixed=False):
         if not state["ready"]:
             result["output"] = state["reason"]
             return result
-        script = payload(fixed)
+        script = payload(fixed, fractional)
         progress("Creating disposable container")
         journal = settings.data / ".active-demo"
         journal.write_text(name)

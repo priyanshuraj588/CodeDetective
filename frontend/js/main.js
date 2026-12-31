@@ -129,7 +129,7 @@ async function show(p, value = "") {
     $("title").textContent = p;
     $("tools").innerHTML = "";
     document.querySelectorAll("nav button").forEach(b => b.classList.toggle("active", b.dataset.value === p));
-    if (p === "Sandbox") return showSandbox();
+    if (p === "Sandbox") return showSandbox(value);
     if (p === "Settings") return settingsView();
     if (!repo) return render(hero("Investigate. Trace. Verify.", "Import a Python repository to explore its dependencies and trace bugs locally.", btn("Import repository", "add", "", "primary")) + `<div class="panel mt-3"><h2>Approved folders</h2>${list(health.approved,f=>row(esc(f),btn("Index folder","index",f)))}</div>`);
     const m = repo.meta;
@@ -282,7 +282,7 @@ function radar(tests) {
 }
 async function explore(p, value) {
     const impact = p === "Blast radius";
-    if (!impact && repo.head.startsWith("snapshot-")) return render('<div class="panel">This folder snapshot has no Git history. Import a Git repository to see commit diffs and blame.</div>');
+    if (!impact && repo.head.startsWith("snapshot-")) return render('<div class="panel">This folder snapshot has no Git history. Import a Git repository to see commit diffs and blame.</div>'+btn("Bisect the separate pricing fixture","sandbox","pricing-bisect"));
     const opts = impact ? [...g.nodes.map(n => n.id),...g.nodes.filter(n=>n.kind==="module").map(n=>n.path)] : g.nodes.filter(n => n.kind === "module").map(n => n.path);
     render(`<div class="panel"><form class="actions" id="trace"><select aria-label="Target" id="target">${opts.map(o=>`<option>${esc(o)}</option>`).join("")}</select>${impact?'Depth <input type="number" id="depth" min="1" max="12" value="4">':""}<button>${impact?"Trace impact":"Inspect file"}</button></form><div id="details"></div></div>`);
     if (value) $("target").value = value;
@@ -344,6 +344,13 @@ async function report(id) {
  ${r.rejected.length?`<details><summary>Diagnostics</summary>${esc(r.rejected.join(" "))}</details>`:""}</div>
  ${reviewPanel(r)}<div class="panel"><h2>Evidence trail</h2><div id="network"></div>${r.records.map(evidenceCard).join("")}</div>
  <div class="panel">${radar(r.affected.tests||[])}<hr><h2>Related changes</h2>${list(r.history,c=>row(esc(c.message),tag(c.hash.slice(0,8))),"No matching commits.")}<hr><h2>Verification steps</h2>${r.next_steps.map(esc).join(" ")}${r.patch?"<h2>Unverified proposal</h2>"+block(r.patch,"diff"):""}</div>`);
+    if (r.review?.baseline) {
+        const proof=$("trialHistory");
+        const runs=await api("/sandbox/runs");
+        if (page!=="Report") return;
+        const matches=runs.filter(j=>j.result.source_hash===r.review.baseline || j.result.probes?.some(x=>x.source_hash===r.review.baseline));
+        proof.innerHTML=list(matches.slice(0,5),sandboxRun,"No matching sandbox checks recorded.");
+    }
     let nodes = [
             ["Report", "issue"]
         ],
@@ -392,6 +399,7 @@ document.addEventListener("click", async e => {
         value: v
     } = b.dataset;
     if (a === "page") await show(v);
+    if (a === "sandbox") await show("Sandbox",v);
     if (a === "source") await show("Explorer",v);
     if (a === "focus") await show("Code DNA",v);
     if (a === "add") $("add").click();

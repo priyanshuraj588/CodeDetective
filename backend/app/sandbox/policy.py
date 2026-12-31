@@ -63,14 +63,21 @@ def correction(body):
     return fixed
 
 
-def payload(fixed=False):
+def source_bytes(fixed=False):
     if SOURCE.resolve() != SOURCE or not SOURCE.is_file() or SOURCE.stat().st_size > 4096:
         raise ValueError("Untrusted demo location")
     with os.fdopen(os.open(SOURCE, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as source:
         body = source.read(4097)
     if hashlib.sha256(body).hexdigest() != DIGEST:
         raise ValueError("Demo hash mismatch")
-    return PREAMBLE + (correction(body) if fixed else body) + REGRESSION
+    return correction(body) if fixed else body
+
+
+def payload(fixed=False, fractional=False):
+    test = REGRESSION
+    if fractional:
+        test = REGRESSION.replace(b"200,10", b"200,0.1").replace(b"200, 10", b"200, 0.1")
+    return PREAMBLE + source_bytes(fixed) + test
 
 
 def plan():

@@ -56,7 +56,7 @@ def _submit(kind, fn, *args):
                     "timeout": "timeout",
                     "cancelled": "cancelled",
                     "output_limit": "output_limit",
-                }.get(result["outcome"], "done")
+                }.get(result.get("after", result)["outcome"], "done")
             save(state, result)
         except NoEligibleFiles as exc:
             save(

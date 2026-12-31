@@ -108,7 +108,7 @@ function reviewPanel(r) {
         <div class="grid">${v.alternatives.map(a=>`<article><h3>${esc(a.cause)}</h3><p>${esc(a.change)}</p>${esc(a.expected)}<p>${esc(a.support)}</p><small>${esc(a.against)}</small></article>`).join("")}</div>
         <hr><h2>Proof Before Patch ${tag(v.status)}</h2>
         ${row(btn(v.citation,"cite",v.citation)+" "+esc(v.path),esc(r.affected.affected?.length)+" potentially affected symbols")}
-        ${v.diff?block(v.diff,"diff")+"Only the pinned pricing fixture is eligible. "+btn("Open sandbox approval →","page","Sandbox"):"Static review only. Imported code and model proposals cannot run."}
+        ${v.diff?block(v.diff,"diff")+"Only the pinned pricing fixture is eligible. "+btn("Compare correction","sandbox","pricing-comparison")+" · "+btn("Test fractional input","sandbox","pricing-counterfactual")+" · "+btn("Bisect fixture","sandbox","pricing-bisect")+'<details><summary>Current sandbox history for these source bytes</summary><p>Independent runs matched by SHA-256. The archived report remains unchanged.</p><div id="trialHistory"></div></details>' :"Static review only. Imported code and model proposals cannot run."}
         <details><summary>Regression skeleton · review before use</summary>${block(v.skeleton)}</details>
         <details><summary>Investigation steps</summary>${(r.actions||[]).map(esc).join(" → ")}</details></section>`
 }

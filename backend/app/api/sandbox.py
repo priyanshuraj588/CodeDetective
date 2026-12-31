@@ -15,7 +15,9 @@ DB = Depends(session)
 
 
 class Approval(BaseModel, extra="forbid", strict=True):
-    operation: Literal["pricing-regression", "pricing-comparison"]
+    operation: Literal[
+        "pricing-regression", "pricing-comparison", "pricing-bisect", "pricing-counterfactual"
+    ]
     approved: bool
     code: str = Field(pattern=r"^[A-Za-z0-9_-]{32}$", repr=False)
 

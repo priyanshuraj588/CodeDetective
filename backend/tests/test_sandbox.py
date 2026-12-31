@@ -249,3 +249,53 @@ def test_comparison_separate_consent_and_payloads(sandbox):
     assert len({c.args[0][-1] for c in sandbox.call_args_list if c.args[0][0] == "start"}) == 2
     with pytest.raises(ValueError):
         policy.correction(b"other")
+
+
+def test_fixture_bisection_real_git_mock_docker(sandbox):
+    engine = sandbox.side_effect
+
+    def simulate(args, **kw):
+        if args[0] == "start" and kw["stdin"] == policy.payload(True):
+            return 0, b"Policy verified: mock\nPASS: pricing regression"
+        return engine(args, **kw)
+
+    sandbox.side_effect = simulate
+    task = executor.authorize(approval.issue(approval.BISECT), approval.BISECT)
+    result = task(Mock())
+    assert result["candidate"] == "96a50ddd19ab8fc82066b272c227d084b4ed088c"
+    assert [p["outcome"] for p in result["probes"]] == ["passed", "failed", "passed", "failed"]
+    assert result["last_good"] == result["probes"][2]["revision"]
+    assert all(p["cleanup"] == "confirmed" for p in result["probes"])
+
+
+@pytest.mark.parametrize("failure", ["failed", "timeout", "missing"])
+def test_inconclusive_bisection_stops(sandbox, monkeypatch, failure):
+    def run(progress, fixed):
+        return {
+            "cleanup": "unconfirmed" if failure == "missing" else "confirmed",
+            "outcome": failure,
+        }
+
+    monkeypatch.setattr(executor, "_execute", run)
+    result = executor.authorize(approval.issue(approval.BISECT), approval.BISECT)(Mock())
+    assert "candidate" not in result and len(result["probes"]) == 1
+    assert result["comparison"] == "inconclusive"
+
+
+def test_fractional_is_bound_and_checked(sandbox):
+    code = approval.issue(approval.COUNTER)
+    with pytest.raises(PermissionError):
+        executor.authorize(code, approval.BISECT)
+    engine = sandbox.side_effect
+
+    def simulate(args, **kw):
+        if args[0] == "start" and kw["stdin"] == policy.payload(fractional=True):
+            return 1, b"Policy verified: mock\nexpected 180, got 199.9\nFAIL: pricing regression"
+        return engine(args, **kw)
+
+    sandbox.side_effect = simulate
+    result = executor.authorize(code, approval.COUNTER)(Mock())
+    assert result["comparison"].startswith("Prediction observed")
+    assert result["after"]["source_hash"] == policy.DIGEST
+    assert b"discount_total(200,0.1)" in policy.payload(fractional=True)
+    assert b"discount_total(200,0.1)" not in policy.payload()
