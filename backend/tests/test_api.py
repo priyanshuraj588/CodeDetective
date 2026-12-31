@@ -129,3 +129,43 @@ def test_reject_and_redact(client):
     response = client.get(f"/api/reports/{key}?download=true")
     assert response.status_code == 200 and "private-value" not in response.text
     assert "[REDACTED]" in response.text
+
+
+def test_sandbox_authorization(client, monkeypatch):
+    from unittest.mock import Mock
+
+    from backend.app.sandbox import approval, executor
+
+    monkeypatch.setattr(executor, "docker", Mock(side_effect=FileNotFoundError))
+    assert not client.get("/api/sandbox/status").json()["ready"]
+    path = "/api/sandbox/runs"
+    body = {"operation": "pricing-regression", "approved": True, "code": "a" * 32}
+    origin = {"origin": "http://localhost"}
+    assert client.post(path, json=body, headers=origin).status_code == 403
+    monkeypatch.setattr(settings, "sandbox_enabled", True)
+    code = approval.issue()
+    body["code"] = code
+    assert client.post(path, json=body).status_code == 403
+    assert (
+        client.post(path, json=body, headers={"origin": "http://localhost:3333"}).status_code == 403
+    )
+    for change in [
+        {"approved": False},
+        {"code": "b" * 32},
+        {"approved": "true"},
+        {"command": "echo"},
+        {"operation": "run"},
+    ]:
+        response = client.post(path, json=body | change, headers=origin)
+        assert response.status_code in (403, 422)
+        assert code not in response.text
+    assert client.get(path).json() == []
+    response = client.post(path, json=body, headers=origin)
+    assert response.status_code == 202
+    jid = response.json()["job"]
+    assert client.post(path, json=body, headers=origin).status_code == 403
+    events = client.get(f"/api/jobs/{jid}/events")
+    assert '"failed"' in events.text and code not in events.text
+    history = client.get(path).json()
+    assert history[0]["result"]["outcome"] == "error"
+    assert code not in str(history)

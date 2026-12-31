@@ -521,3 +521,17 @@ summary {
         padding: 15px
     }
 }
+
+.sandbox-warning {
+    border-left: 3px solid #d5953b;
+    padding: 10px 14px;
+    background: #fff5e5;
+    color: #754709;
+}
+.run {
+    padding: 14px 0;
+    border-top: 1px solid var(--line);
+}
+.run small {
+    font-weight: 400;
+}

@@ -39,7 +39,7 @@ def health(db=DB):
         "model": settings.model,
         "available": available(),
         "approved": list(map(str, settings.approved)),
-        "sandbox": False,
+        "sandbox": settings.sandbox_enabled,
     }
 
 

@@ -18,7 +18,8 @@ const pages = {
     "Static analysis": "list-checks",
     "Replay": "history",
     "Repositories": "folder-git-2",
-    "Contribute": "compass"
+    "Contribute": "compass",
+    "Sandbox": "shield-check"
 };
 let repos = [],
     repo, g, health, cy, chart, page = "Overview",
@@ -92,6 +93,12 @@ async function job(path, data) {
                 }
                 events.close();
                 resolve();
+                if (path === "/sandbox/runs") {
+                    notice(j.outcome === "failed" ? "Demo assertion failed · Cleanup " + j.cleanup :
+                        (j.outcome ? "Sandbox · " + j.outcome : j.status));
+                    if (page === "Sandbox") await showSandbox();
+                    return;
+                }
                 if (j.status === "done") {
                     notice("");
                     if (j.repository) await init(j.repository);
@@ -119,6 +126,7 @@ async function show(p, value = "") {
     $("title").textContent = p;
     $("tools").innerHTML = "";
     document.querySelectorAll("nav button").forEach(b => b.classList.toggle("active", b.dataset.value === p));
+    if (p === "Sandbox") return showSandbox();
     if (!repo) return render(hero("Investigate. Trace. Verify.", "Import a Python repository to explore its dependencies and trace bugs locally.", btn("Import repository", "add", "", "primary")) + `<div class="panel mt-3"><h2>Approved folders</h2>${list(health.approved,f=>row(esc(f),btn("Index folder","index",f)))}</div>`);
     const m = repo.meta;
     if (p === "Overview") {

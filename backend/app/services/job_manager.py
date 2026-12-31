@@ -16,7 +16,7 @@ def submit(kind, fn, *args):
 
 
 def _submit(kind, fn, *args):
-    if len(pending) >= 8:
+    if len(pending) >= 8 or (kind == "sandbox" and pending):
         raise ValueError("Queue full")
     with Session.begin() as db:
         job = Job(kind=kind, status="queued", result={})
@@ -47,7 +47,16 @@ def _submit(kind, fn, *args):
         progress.checkpoint = checkpoint
         try:
             progress("Starting")
-            save("done", fn(*args, progress))
+            result = fn(*args, progress)
+            state = "done"
+            if kind == "sandbox":
+                state = {
+                    "error": "failed",
+                    "timeout": "timeout",
+                    "cancelled": "cancelled",
+                    "output_limit": "output_limit",
+                }.get(result["outcome"], "done")
+            save(state, result)
         except InterruptedError:
             save("cancelled", {})
         except TimeoutError:

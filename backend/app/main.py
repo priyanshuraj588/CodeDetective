@@ -13,6 +13,7 @@ from .database.connection import Job, Session
 os.environ["LANGSMITH_TRACING"] = "false"
 os.environ["LANGCHAIN_TRACING_V2"] = "false"
 from .api.routes import router
+from .api.sandbox import router as sandbox_router
 
 
 @asynccontextmanager
@@ -74,4 +75,5 @@ async def validation(request, exc):
 
 
 app.include_router(router)
+app.include_router(sandbox_router)
 app.mount("/", StaticFiles(directory="frontend", html=True))
