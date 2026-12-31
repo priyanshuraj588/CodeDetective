@@ -25,7 +25,10 @@ def redact(value):
     if isinstance(value, list):
         return [redact(item) for item in value]
     if isinstance(value, dict):
-        return {key: redact(item) for key, item in value.items()}
+        return {
+            redact(key): "[REDACTED]" if SECRETS.match(f"{key}=value") else redact(item)
+            for key, item in value.items()
+        }
     return value
 
 

@@ -14,6 +14,7 @@ from ..analysis.git_analyzer import safe_history
 from ..core.config import settings
 from ..core.security import redact
 from ..database.connection import Commit, File, Investigation, Job, Repository, Session, session
+from ..evidence.integrity import project_report
 from ..ingestion.git_loader import location
 from ..ingestion.indexer import index
 from ..ingestion.source_security import POLICY_VERSION
@@ -130,7 +131,7 @@ def investigate(rid: int, data: Report, db=DB):
 @router.get("/repositories/{rid}/replay")
 def list_reports(rid: int, db=DB):
     return [
-        {"id": r.id, "issue": redact(r.report["issue"])[:100], "status": r.report["status"]}
+        {"id": r.id, "issue": redact(r.report["issue"])[:100], "status": redact(r.report["status"])}
         for r in db.query(Investigation).filter_by(repo=rid).order_by(Investigation.id.desc())
     ]
 
@@ -138,7 +139,7 @@ def list_reports(rid: int, db=DB):
 @router.get("/reports/{key}")
 def report(key: int, download: bool = False, db=DB):
     return JSONResponse(
-        redact(get(db, Investigation, key).report),
+        project_report(get(db, Investigation, key).report),
         headers={"Content-Disposition": f'attachment; filename="investigation-{key}.json"'}
         if download
         else {},

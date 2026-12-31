@@ -298,17 +298,32 @@ async function explore(p, value) {
     };
     await trace()
 }
+function evidenceCard(e) {
+    const status = e.redacted ? "Redacted excerpt" : e.verification_status || "unverified";
+    const location = (e.file_path || "Unknown file") + ":" + (e.start_line ?? "?") + "–" + (e.end_line ?? "?");
+    return `<article id="${esc(e.evidence_id)}">
+        ${row(tag(e.evidence_id)+" "+esc(e.symbol_id),esc(location))}
+        ${row(tag(status), "Original verification · "+esc(e.original_verification_status || "unverified"))}
+        ${block(e.source_excerpt)}
+        <details><summary>Evidence integrity</summary>
+        <p>Indexed snapshot · ${esc(e.snapshot_verification_status || "unverified")}</p>
+        <p>Revision <code>${esc(e.commit_hash || "unknown")}</code></p>
+        <p>Displayed SHA-256 <code>${esc(e.displayed_content_hash || "unavailable")}</code></p>
+        <p>Original SHA-256 <code>${esc(e.original_content_hash || "withheld or unavailable")}</code></p></details>
+    </article>`
+}
+
 async function report(id) {
     const r = await api("/reports/" + id);
     cy?.destroy();
     chart?.destroy();
     $("title").textContent = "Investigation #" + id;
     $("tools").innerHTML = `<a class="primary" href="/api/reports/${id}?download=true">Export JSON</a>`;
-    render(`<div class="panel">${tag(r.status)} ${tag(r.mode)} ${tag(r.commit_hash.slice(0,14))}<p>${esc(r.issue)}</p><h2>Ranked leads</h2>
+    render(`<div class="panel">${tag(r.status)} ${tag(r.mode)} ${tag((r.commit_hash || "unknown revision").slice(0,14))}<p>${esc(r.issue)}</p><h2>Ranked leads</h2>
  ${list(r.findings,h=>row(esc(h.hypothesis),tag(h.origin+" · "+h.score)+" "+h.support.map(k=>btn(k,"cite",k)).join(" ")),"Insufficient evidence. Try an exact function name.")}
- <p>Verified citations establish source text only. No tests ran.</p>
+ <p>Verification applies to each citation individually. Recorded checks come from a historical report. No tests ran.</p>
  ${r.rejected.length?`<details><summary>Diagnostics</summary>${esc(r.rejected.join(" "))}</details>`:""}</div>
- <div class="panel"><h2>Evidence trail</h2><div id="network"></div>${r.records.map(e=>`<article id="${e.evidence_id}">${row(tag(e.evidence_id)+" "+esc(e.symbol_id),esc(e.file_path+":"+e.start_line+"–"+e.end_line))}${block(e.source_excerpt)}</article>`).join("")}</div>
+ <div class="panel"><h2>Evidence trail</h2><div id="network"></div>${r.records.map(evidenceCard).join("")}</div>
  <div class="panel">${radar(r.affected.tests||[])}<hr><h2>Related changes</h2>${list(r.history,c=>row(esc(c.message),tag(c.hash.slice(0,8))),"No matching commits.")}<hr><h2>Verification steps</h2>${r.next_steps.map(esc).join(" ")}${r.patch?"<h2>Unverified proposal</h2>"+block(r.patch,"diff"):""}</div>`);
     let nodes = [
             ["Report", "issue"]
@@ -325,6 +340,7 @@ async function report(id) {
         }
     })
     r.records.forEach(e => {
+        if (!e.evidence_id || !e.symbol_id) return;
         nodes.push([e.evidence_id, "source"], [e.symbol_id, "symbol"]);
         edges.push([e.evidence_id, e.symbol_id, "cites"])
     });
@@ -335,7 +351,7 @@ async function report(id) {
     });
     for (const t of r.affected.tests || []) {
         nodes.push([t.path, "test"]);
-        edges.push([r.records[0].symbol_id, t.path, "related"])
+        if (r.records[0]?.symbol_id) edges.push([r.records[0].symbol_id, t.path, "related"])
     }
     draw(nodes, edges, k => {
         if (/^E\d+$/.test(k)) $(k)?.scrollIntoView()

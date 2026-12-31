@@ -326,3 +326,62 @@ def test_source_boundaries(client, tmp_path, monkeypatch, caplog):
             client.get(f"/api/reports/{key}").text,
         )
     )
+    assert client.get(f"/api/reports/{key}").json() == report
+    masked = next(e for e in report["records"] if e["redacted"])
+    assert masked["snapshot_verification_status"] == "verified"
+    assert masked["original_verification_status"] == "unavailable"
+    assert masked["original_content_hash"] is None
+    parser = next(e for e in report["records"] if e["symbol_id"] == "token.parse")
+    assert "token = text.strip()" in parser["source_excerpt"]
+    assert parser["verification_status"] == "verified source"
+
+
+def test_legacy_export_and_replay(client):
+    from hashlib import sha256
+
+    from backend.app.database.connection import Investigation, Session
+
+    rid = wait(
+        client, client.post("/api/repositories", json={"source": "examples/buggy-demo-repository"})
+    )["repository"]
+    raw = 'password = "fixtureOnly"'
+    stale = sha256(raw.encode()).hexdigest()
+    revision = "a" * 40
+    legacy = {
+        "repository_id": rid,
+        "commit_hash": revision,
+        "issue": "password=fixtureOnly",
+        "status": "unverified",
+        "records": [
+            {
+                "repository_id": rid,
+                "commit_hash": revision,
+                "start_line": 1,
+                "end_line": 1,
+                "file_path": "a.py",
+                "symbol_id": "a",
+                "evidence_id": "E1",
+                "source_excerpt": raw,
+                "content_hash": stale,
+                "verification_status": "verified source",
+            },
+            {"source_excerpt": "token=fixtureOnly", "raw_secret": "fixtureOnly"},
+        ],
+    }
+    with Session() as db:
+        record = Investigation(repo=rid, report=legacy)
+        db.add(record)
+        db.commit()
+        url = f"/api/reports/{record.id}"
+    listing = client.get(f"/api/repositories/{rid}/replay")
+    replay = client.get(url)
+    export = client.get(url + "?download=true")
+    assert replay.json() == export.json() == client.get(url).json()
+    assert "attachment" in export.headers["content-disposition"]
+    assert "fixtureOnly" not in listing.text + replay.text and stale not in export.text
+    first, second = export.json()["records"]
+    assert first["original_verification_status"] == "recorded"
+    assert second["original_verification_status"] == "unverified"
+    for item in (first, second):
+        assert item["redacted"] and item["verification_status"] == "redacted"
+        assert item["displayed_content_hash"] == sha256(item["source_excerpt"].encode()).hexdigest()

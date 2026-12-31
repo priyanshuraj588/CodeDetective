@@ -53,6 +53,9 @@ def evidence(repo, ctx, hits):
             "channels": hit["channels"],
         }
         if verify(item, repo, nodes, files):
+            item["redacted"] = any(
+                start <= line <= end for line in files[hit["path"]].parsed.get("redacted_lines", [])
+            )
             item["verification_status"] = "verified source"
             records.append(item)
             remaining -= len(quote)

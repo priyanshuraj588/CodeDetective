@@ -6,7 +6,7 @@ CodeDetective is a local-first investigation tool for Python repositories. Start
 
 ## Why use it?
 
-A traceback often identifies where a failure surfaced. The faulty calculation may live several calls away. CodeDetective puts source excerpts, dependency paths, related changes and candidate regression tests in one investigation record. A verified citation means the excerpt matches the indexed source. The cause still needs testing.
+A traceback often identifies where a failure surfaced. The faulty calculation may live several calls away. CodeDetective puts source excerpts, dependency paths, related changes and candidate regression tests in one investigation record. A verified citation means the excerpt matches the indexed source. Redacted excerpts have a separate label and a hash of the displayed text. The cause still needs testing.
 
 ## Quick start on Debian or Linux
 
@@ -102,7 +102,7 @@ python -m pytest backend/tests
 ./scripts/test.sh
 ```
 
-The v0.2.0 local review on Python 3.13.5 passed **58 backend tests** with **90.70% statement coverage** of `backend/app`. Ruff lint and formatting passed. Bandit reported no medium or high findings. Ordinary tests mock Docker and never execute demo or imported source. One separately authorized browser run verified the pricing assertion and container cleanup.
+The initial v0.2.0 local review on Python 3.13.5 passed **58 backend tests** with **90.70% statement coverage** of `backend/app`. Ruff lint and formatting passed. Bandit reported no medium or high findings. Ordinary tests mock Docker and never execute demo or imported source. One separately authorized browser run verified the pricing assertion and container cleanup.
 
 ## Limits and roadmap
 

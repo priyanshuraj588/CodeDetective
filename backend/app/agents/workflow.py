@@ -8,6 +8,7 @@ from ..analysis.dependency_graph import impact
 from ..core.config import settings
 from ..core.security import redact
 from ..database.connection import Hypothesis, Investigation, Repository, Session
+from ..evidence.integrity import project_report
 from ..evidence.validator import evidence
 from ..llm.ollama_client import available, generate, review
 from ..retrieval.hybrid_search import context, search
@@ -166,7 +167,7 @@ def run(rid, issue, ai, progress):
                 "Verify any proposed change in isolation.",
             ],
         )
-        report = redact(report)
+        report = project_report(report, fresh=True)
         record = Investigation(repo=rid, report=report)
         db.add(record)
         db.flush()
