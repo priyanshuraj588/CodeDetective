@@ -194,3 +194,36 @@ def test_worker_rechecks_status(sandbox):
     sandbox.side_effect = FileNotFoundError
     assert task(Mock())["cleanup"] == "not needed"
     assert sandbox.call_count == 1
+
+
+def test_recovery_requires_local_identity_and_label(sandbox):
+    journal = settings.data / ".active-demo"
+    name = policy.plan()[0]
+    journal.write_text("wrong")
+    assert not executor.reconcile()
+    sandbox.assert_not_called()
+    journal.write_text(name)
+    sandbox.side_effect = [
+        OSError(),
+        (1, b""),
+        (0, f"abcdef012345 {name} other".encode()),
+        (0, f"abcdef012345 {name} pricing-v1".encode()),
+        (0, b""),
+    ]
+    for _ in range(3):
+        assert not executor.reconcile()
+        assert journal.exists()
+    assert executor.reconcile()
+    assert sandbox.call_args.args[0] == ["rm", "--force", "abcdef012345"]
+    assert not journal.exists()
+    assert executor.reconcile()
+
+
+def test_overlapping_approval_and_runner_denied(sandbox):
+    code = approval.issue()
+    with approval.exclusive("issue.lock"):
+        assert not approval.consume(code)
+    with approval.exclusive("runner.lock"), pytest.raises(BlockingIOError):
+        executor.authorize(code)(Mock())
+    assert not approval.consume(code)
+    sandbox.assert_not_called()

@@ -1,14 +1,16 @@
 import json
 import os
+import shutil
 import sys
 from hashlib import sha256
 from pathlib import Path
 
 from sqlalchemy import text
 
-from ..analysis.ast_parser import parse
 from ..analysis.coverage_map import coverage_links
 from ..analysis.dependency_graph import resolve
+from ..analysis.worker import isolate
+from ..core.config import settings
 from ..core.process import bounded
 from ..database.connection import Commit, Dependency, File, Repository, Revision, Session, Symbol
 from .file_scanner import scan
@@ -21,7 +23,7 @@ def digest(body):
 
 
 def analyze(path, body):
-    parsed = parse(path, body)
+    parsed = isolate("parse", path, body)
     code, output = bounded(
         [
             str(Path(sys.executable).with_name("ruff")),
@@ -47,6 +49,8 @@ def analyze(path, body):
 
 
 def index(source, progress):
+    if shutil.disk_usage(settings.data).free < settings.disk_reserve:
+        raise ValueError("Low disk space")
     progress("Opening repository")
     path, remote = location(source, True, getattr(progress, "checkpoint", None))
     committed = remote or ((path / ".git").is_dir() and not (path / ".git").is_symlink())
@@ -135,5 +139,7 @@ def index(source, progress):
         db.add_all(Symbol(repo=rid, name=k, info=n) for k, n in nodes.items())
         db.add_all(Dependency(repo=rid, info=e) for e in edges)
         db.add_all(Commit(repo=rid, info=c) for c in commits)
+        if hasattr(progress, "checkpoint"):
+            progress.checkpoint()
         db.commit()
         return {"repository": rid}

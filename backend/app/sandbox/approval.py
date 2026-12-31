@@ -1,17 +1,17 @@
 """A one-time approval for the only supported operation. No token retrieval API."""
 
+import fcntl
 import hashlib
 import os
 import secrets
 import time
+from contextlib import contextmanager
 from tempfile import NamedTemporaryFile
-from threading import Lock
 
 from ..core.config import settings
 
 OPERATION = "pricing-regression"
 TTL = 120
-_lock = Lock()
 
 
 def _directory():
@@ -26,6 +26,13 @@ def _digest(code):
     return hashlib.sha256((OPERATION + ":" + code).encode()).hexdigest()
 
 
+@contextmanager
+def exclusive(name):
+    with (_directory() / name).open("a") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+
+
 def issue():
     if not settings.sandbox_enabled:
         raise PermissionError("Sandbox is disabled")
@@ -33,15 +40,16 @@ def issue():
     folder = _directory()
     with NamedTemporaryFile(mode="w", dir=folder, delete=False) as f:
         f.write(_digest(code))
-    os.replace(f.name, folder / "current")
+    with exclusive("issue.lock"):
+        os.replace(f.name, folder / "current")
     return code
 
 
 def consume(code):
     if not settings.sandbox_enabled:
         return False
-    with _lock:
-        try:
+    try:
+        with exclusive("issue.lock"):
             path = _directory() / "current"
             if path.is_symlink() or not 0 <= time.time() - path.stat().st_mtime < TTL:
                 return False
@@ -49,8 +57,8 @@ def consume(code):
                 return False
             path.unlink()
             return True
-        except (OSError, UnicodeError):
-            return False
+    except (OSError, UnicodeError):
+        return False
 
 
 if __name__ == "__main__":

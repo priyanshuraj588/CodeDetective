@@ -102,7 +102,7 @@ def affected(rid: int, target: str, depth: int = Query(4, ge=1, le=12), db=DB):
 
 
 @router.get("/repositories/{rid}/history")
-def history(rid: int, path: str, revision: str = "", db=DB):
+def history(rid: int, path: str, revision: str = "", base: str = "", db=DB):
     repo = get(db, Repository, rid)
     if not db.query(File).filter_by(repo=rid, path=path).first():
         raise ValueError("Unknown file")
@@ -110,11 +110,11 @@ def history(rid: int, path: str, revision: str = "", db=DB):
         raise ValueError("Folder snapshot has no Git history")
     root, _ = location(repo.source)
     commits = [c.info for c in db.query(Commit).filter_by(repo=rid) if path in c.info["files"]]
-    if revision and revision not in [c["hash"] for c in commits]:
+    if any(ref and ref not in [c["hash"] for c in commits] for ref in (revision, base)):
         raise ValueError("Unknown commit")
     if repo.meta.get("source_policy") != POLICY_VERSION:
         raise HTTPException(409, "Re-index required")
-    return {"commits": commits, **safe_history(root, revision or repo.head, repo.head, path)}
+    return {"commits": commits, **safe_history(root, revision or repo.head, repo.head, path, base)}
 
 
 class Report(BaseModel, extra="forbid", strict=True):

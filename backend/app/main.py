@@ -14,10 +14,12 @@ os.environ["LANGSMITH_TRACING"] = "false"
 os.environ["LANGCHAIN_TRACING_V2"] = "false"
 from .api.routes import router
 from .api.sandbox import router as sandbox_router
+from .sandbox.executor import reconcile
 
 
 @asynccontextmanager
 async def lifespan(app):
+    app.state.cleanup_ok = reconcile()
     with Session.begin() as db:
         db.query(Job).filter(Job.status.in_(["running", "queued"])).update(
             {"status": "interrupted"}

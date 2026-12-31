@@ -24,6 +24,15 @@ def parse(path, body):
     except (SyntaxError, ValueError, RecursionError) as exc:
         return {"nodes": nodes, "refs": [], "error": str(exc), "aliases": {}}
 
+    stack = [(tree, 0)]
+    count = 0
+    while stack:
+        node, depth = stack.pop()
+        count += 1
+        if count > 50000 or depth > 100:
+            raise ValueError("AST complexity limit")
+        stack.extend((child, depth + 1) for child in ast.iter_child_nodes(node))
+
     class Visitor(ast.NodeVisitor):
         scope = root
 

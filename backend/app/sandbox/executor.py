@@ -2,15 +2,17 @@
 
 import json
 import os
+import re
 import time
 from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from threading import Lock
 
 from ..core.config import settings
 from ..core.process import bounded
 from ..core.security import redact
-from .approval import OPERATION, consume
+from .approval import OPERATION, consume, exclusive
 from .policy import DIGEST, IMAGE, LIMITS, payload, plan
 
 ERRORS = (OSError, ValueError, OverflowError, TypeError)
@@ -84,10 +86,60 @@ def cleanup(name):
         code, _ = docker(["rm", "--force", name])
         if not code:
             return True
-        code, out = docker(["ps", "-aq", "--filter", f"name=^/{name}$"])
+        code, out = docker(
+            [
+                "ps",
+                "-aq",
+                "--filter",
+                f"name=^/{name}$" if name.startswith("codedetective-") else f"id={name}",
+            ]
+        )
         return code == 0 and not out.strip()
     except ERRORS:
         return False
+
+
+def recover():
+    """Retry only a locally journalled name with the expected Docker label."""
+    journal = settings.data / ".active-demo"
+    if not journal.exists():
+        return True
+    name = journal.read_text()
+    if not re.fullmatch(r"codedetective-[a-f0-9]{32}", name):
+        return False
+    code, raw = docker(
+        [
+            "ps",
+            "-a",
+            "--filter",
+            f"name=^/{name}$",
+            "--format",
+            '{{.ID}} {{.Names}} {{.Label "io.codedetective.demo"}}',
+        ]
+    )
+    if code:
+        return False
+    if raw.strip():
+        parts = raw.decode().split()
+        if (
+            len(parts) != 3
+            or parts[1:] != [name, "pricing-v1"]
+            or not re.fullmatch("[a-f0-9]{12,64}", parts[0])
+            or not cleanup(parts[0])
+        ):
+            return False
+    journal.unlink(missing_ok=True)
+    return True
+
+
+def reconcile():
+    try:
+        if settings.sandbox_enabled:
+            with exclusive("runner.lock"):
+                return recover()
+    except ERRORS:
+        return False
+    return True
 
 
 def authorize(code):
@@ -95,13 +147,18 @@ def authorize(code):
     if not consume(code):
         raise PermissionError("Approval required")
     used = False
+    guard = Lock()
 
     def run(progress):
         nonlocal used
-        if used:
-            raise PermissionError("Approval spent")
-        used = True
-        return _execute(progress)
+        with guard:
+            if used:
+                raise PermissionError("Approval spent")
+            used = True
+        with exclusive("runner.lock"):
+            if not recover():
+                raise ValueError("Previous cleanup pending")
+            return _execute(progress)
 
     return run
 
@@ -130,6 +187,8 @@ def _execute(progress):
             return result
         script = payload()
         progress("Creating disposable container")
+        journal = settings.data / ".active-demo"
+        journal.write_text(name)
         created = True
         code, _ = docker(args, check=progress.checkpoint)
         if code:
@@ -166,5 +225,7 @@ def _execute(progress):
             result["cleanup"] = "confirmed" if cleanup(name) else "unconfirmed"
             if result["cleanup"] == "unconfirmed":
                 result["container"] = name
+            else:
+                journal.unlink(missing_ok=True)
         result["elapsed_ms"] = round((time.monotonic() - start) * 1000)
     return result

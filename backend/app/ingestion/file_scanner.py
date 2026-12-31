@@ -5,10 +5,10 @@ from pathlib import Path
 
 from pathspec import GitIgnoreSpec
 
+from ..analysis.worker import isolate
 from ..core.config import settings
 from ..core.security import approved_directory, redact, valid_path
 from .git_loader import git
-from .source_security import sanitize_source
 
 SKIP = {
     ".git",
@@ -143,7 +143,7 @@ def scan(root, remote, head, check, diagnostics=None):
         elif not body.strip():
             note(path, "empty source")
         else:
-            clean = sanitize_source(body, exclude_isolated=True)
+            clean = isolate("scan", str(path), body)
             if clean is None:
                 note(path, "isolated credential or unsafe source")
                 continue

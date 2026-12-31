@@ -5,8 +5,7 @@ from subprocess import CalledProcessError
 
 from ..core.config import settings
 from ..ingestion.git_loader import git
-from ..ingestion.source_security import sanitize_source
-from .ast_parser import parse
+from .worker import isolate
 
 
 def _snapshot(root, revision, path):
@@ -19,11 +18,11 @@ def _snapshot(root, revision, path):
         return ""
     except UnicodeError:
         return None
-    return sanitize_source(source)
+    return isolate("history", path, source)
 
 
 def _definitions(body, path):
-    parsed = parse(path, body)
+    parsed = isolate("parse", path, body)
     if parsed["error"]:
         return None
     lines = body.splitlines()
@@ -32,8 +31,8 @@ def _definitions(body, path):
     }
 
 
-def safe_history(root, revision, head, path):
-    before = _snapshot(root, revision + "^", path)
+def safe_history(root, revision, head, path, base=""):
+    before = _snapshot(root, base or revision + "^", path)
     after = _snapshot(root, revision, path)
     current = after if head == revision else _snapshot(root, head, path)
     changed = None
