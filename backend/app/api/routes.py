@@ -2,6 +2,8 @@ import asyncio
 import json
 import re
 import shutil
+from importlib.util import find_spec
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
@@ -16,11 +18,12 @@ from ..core.security import redact
 from ..database.connection import Commit, File, Investigation, Job, Repository, Session, session
 from ..evidence.integrity import project_report
 from ..ingestion.git_loader import location
-from ..ingestion.indexer import index
+from ..ingestion.indexer import digest, index
 from ..ingestion.source_security import POLICY_VERSION
 from ..llm.ollama_client import available
 from ..retrieval.hybrid_search import context, search
 from ..services.job_manager import pending, request_cancel, submit
+from ..services.maintenance import remove_index
 from ..services.review import markdown
 
 router = APIRouter(prefix="/api")
@@ -46,7 +49,12 @@ def health(db=DB):
         "disk_free_mib": shutil.disk_usage(settings.data).free // 1048576,
         "max_files": settings.max_files,
         "jobs": len(pending),
-        "semantic_configured": bool(settings.embeddings),
+        "semantic_configured": bool(
+            settings.embeddings
+            and (settings.embeddings / "model.safetensors").is_file()
+            and find_spec("sentence_transformers")
+        ),
+        "faiss_installed": bool(find_spec("faiss")),
     }
 
 
@@ -67,16 +75,8 @@ def ingest(data: Source):
 
 @router.delete("/repositories/{rid}")
 def remove(rid: int, db=DB):
-    if pending:
+    if not remove_index(db, get(db, Repository, rid)):
         raise HTTPException(409, "Wait for active jobs")
-    repo = get(db, Repository, rid)
-    if repo.source.startswith("https://"):
-        path, _ = location(repo.source)
-        if path.is_dir():
-            shutil.rmtree(path)
-    db.execute(text("DELETE FROM chunks WHERE repo=:r"), {"r": rid})
-    db.delete(repo)
-    db.commit()
     return {"deleted": rid}
 
 
@@ -88,6 +88,8 @@ def source_file(rid: int, path: str = Query(max_length=1024), db=DB):
     file = db.query(File).filter_by(repo=rid, path=path).first()
     if not file:
         raise HTTPException(404, "Unknown indexed file")
+    if digest(file.body) != file.digest:
+        raise HTTPException(409, "Index integrity mismatch. Re-index required")
     return {"path": path, "body": file.body, "digest": file.digest, "head": repo.head}
 
 
@@ -106,9 +108,14 @@ def graph(rid: int, db=DB):
 
 
 @router.get("/repositories/{rid}/search")
-def find(rid: int, q: str = Query(min_length=1, max_length=4000), db=DB):
+def find(
+    rid: int,
+    q: str = Query(min_length=1, max_length=4000),
+    mode: Literal["hybrid", "keyword", "semantic"] = "hybrid",
+    db=DB,
+):
     get(db, Repository, rid)
-    return search(db, rid, q, context(db, rid))[0]
+    return search(db, rid, q, context(db, rid), mode)[0]
 
 
 @router.get("/repositories/{rid}/impact")

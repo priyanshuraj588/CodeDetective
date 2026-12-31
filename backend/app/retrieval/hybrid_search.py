@@ -19,6 +19,8 @@ def context(db, rid):
     nodes = {n.name: n.info for n in db.query(Symbol).filter_by(repo=rid)}
     edges = [e.info for e in db.query(Dependency).filter_by(repo=rid)]
     files = {f.path: f for f in db.query(File).filter_by(repo=rid)}
+    if any(digest(file.body) != file.digest for file in files.values()):
+        raise ValueError("Index integrity mismatch")
     commits = [c.info for c in db.query(Commit).filter_by(repo=rid)]
     return nodes, edges, files, commits
 
@@ -26,6 +28,8 @@ def context(db, rid):
 def semantic(query, nodes, files):
     from .vectors import retrieve
 
+    if len(nodes) > 3000:
+        raise ValueError("Semantic symbol limit")
     names = list(nodes)
     chunks = [(files[n["path"]], excerpt(n, files)[:4000]) for n in nodes.values()]
     return [names[i] for i in retrieve(query, chunks)]
@@ -35,7 +39,7 @@ def excerpt(n, files):
     return "\n".join(files[n["path"]].body.splitlines()[n["start"] - 1 : n["end"]])
 
 
-def search(db, rid, query, ctx):
+def search(db, rid, query, ctx, mode="hybrid"):
     nodes, edges, files, commits = ctx
     words = list(dict.fromkeys(re.findall(r"\w{2,}", query.lower().replace("_", " "))))[:32]
     if not words:
@@ -58,7 +62,7 @@ def search(db, rid, query, ctx):
 
     hits.sort(key=priority)
     lists = {"keyword": hits}
-    if settings.embeddings:
+    if settings.embeddings and mode != "keyword":
         try:
             lists["semantic"] = semantic(redact(query), nodes, files)
         except Exception:  # noqa: BLE001 - Optional encoder failures must leave lexical retrieval usable.
@@ -78,15 +82,27 @@ def search(db, rid, query, ctx):
         lists["history"] = sorted(
             (k for k, n in nodes.items() if n["path"] in matching), key=priority
         )[:20]
+    # A call written in the symptom supplies independent exact-name evidence.
+    calls = set(re.findall(r"\b(\w+)\s*\(", query))
+    named = [
+        key for key, n in nodes.items() if n["kind"] != "module" and key.split(".")[-1] in calls
+    ]
+    if named and mode == "hybrid":
+        lists["named"] = named[:40]
+    if mode != "hybrid":
+        if mode not in lists:
+            raise ValueError("Requested retrieval channel unavailable")
+        lists = {mode: lists[mode]}
     scores = Counter()
     for ranking in lists.values():
         for i, k in enumerate(ranking, 1):
             scores[k] += 1 / (60 + i)
+    revision = db.get(Repository, rid).head
     return [
         dict(
             nodes[k],
             repository_id=rid,
-            commit_hash=db.get(Repository, rid).head,
+            commit_hash=revision,
             content_hash=digest(excerpt(nodes[k], files)),
             score=round(score, 5),
             channels=[c for c, lst in lists.items() if k in lst],

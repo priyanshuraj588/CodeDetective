@@ -83,7 +83,16 @@ def scan(root, remote, head, check, diagnostics=None):
                     note(path, "linked or unsafe path")
         else:
             root_dir = approved_directory(root)
+            visited = 0
             for folder, dirs, names, fd in os.fwalk(root_dir, follow_symlinks=False):
+                visited += 1 + len(names)
+                if (
+                    visited > limits.max_files * 20
+                    or len(Path(folder).relative_to(root_dir).parts) > 64
+                ):
+                    raise ValueError("Directory traversal budget")
+                if visited % 50 == 0 and hasattr(check, "checkpoint"):
+                    check.checkpoint()
                 dirs[:] = [d for d in dirs if safe(d)] if "pyvenv.cfg" not in names else []
                 if "pyvenv.cfg" in names:
                     continue

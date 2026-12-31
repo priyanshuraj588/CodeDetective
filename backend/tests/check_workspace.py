@@ -48,8 +48,28 @@ def test_workspace(tmp_path, monkeypatch):
             def open_page(name):
                 page.locator(f'nav button[data-value="{name}"]').click()
 
+            # A disconnected event stream must recover through GET without a second POST.
+            posts = []
+            page.on("request", lambda r: posts.append(r.url) if r.method == "POST" else None)
+            page.route(
+                "**/api/jobs/*/events",
+                lambda route: route.fulfill(
+                    content_type="text/event-stream", body=": interrupted\n\n"
+                ),
+                times=1,
+            )
             page.get_by_text("Index folder").first.click()
             page.wait_for_selector("#chart")
+            assert len(posts) == 1
+            page.keyboard.press("Control+k")
+            assert page.locator("#term").evaluate("el=>document.activeElement===el")
+            page.locator("#term").fill("discount_total")
+            page.locator("#retrieval").select_option("keyword")
+            page.keyboard.press("Enter")
+            page.locator("#details pre").first.wait_for()
+            page.locator("#menu").click()
+            assert not page.locator("nav").is_visible()
+            page.locator("#menu").click()
             open_page("Explorer")
             page.get_by_text("pricing.py", exact=True).first.click()
             page.locator("#sourceView pre").filter(has_text="subtotal - percent").wait_for()
@@ -90,7 +110,7 @@ def test_workspace(tmp_path, monkeypatch):
             page.locator("#details pre").first.filter(has_text="subtotal * percent").wait_for()
             if os.getenv("CD_SCREENSHOTS") == "1":
                 page.screenshot(path="docs/screenshots/history.png")
-            for width in (1440, 1280, 390):
+            for width in (1440, 1280, 820, 390):
                 page.set_viewport_size({"width": width, "height": 830})
                 for name in page.locator("nav button").all_text_contents():
                     open_page(name)

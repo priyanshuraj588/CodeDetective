@@ -2,6 +2,8 @@
 
 import math
 from functools import lru_cache
+from hashlib import file_digest, sha256
+from pathlib import Path
 from threading import Lock
 
 from sqlalchemy import JSON, bindparam, text
@@ -13,14 +15,45 @@ from ..ingestion.indexer import digest
 lock = Lock()
 
 
+def model_key():
+    path = settings.embeddings.resolve(strict=True)
+    checksum = sha256()
+    for file in sorted(path.rglob("*")):
+        if file.is_symlink():
+            raise ValueError("Use a local model copy")
+        if file.is_file():
+            checksum.update(str(file.relative_to(path)).encode() + b"\0")
+            with file.open("rb") as stream:
+                checksum.update(file_digest(stream, "sha256").digest())
+    return str(path), checksum.hexdigest()
+
+
 @lru_cache(maxsize=1)
-def encoder(path):
+def encoder(key):
+    path, _ = key
+    if not (Path(path) / "model.safetensors").is_file():
+        raise ValueError("Local safetensors snapshot required")
+
     from sentence_transformers import SentenceTransformer
 
-    return SentenceTransformer(path, device="cpu", local_files_only=True, trust_remote_code=False)
+    return SentenceTransformer(
+        path,
+        device="cpu",
+        local_files_only=True,
+        trust_remote_code=False,
+        model_kwargs={"use_safetensors": True},
+    )
 
 
 def rank(matrix, query):
+    if not matrix:
+        return []
+    if (
+        not query
+        or not all(math.isfinite(x) for x in query)
+        or any(len(row) != len(query) or not all(math.isfinite(x) for x in row) for row in matrix)
+    ):
+        raise ValueError("Invalid local vectors")
     try:
         import faiss
         import numpy as np
@@ -28,24 +61,33 @@ def rank(matrix, query):
         return sorted(range(len(matrix)), key=lambda i: -math.sumprod(matrix[i], query))[:20]
     index = faiss.IndexFlatIP(len(query))
     index.add(np.asarray(matrix, dtype="float32"))
-    return index.search(np.asarray([query], dtype="float32"), min(20, len(matrix)))[1][0]
+    distances, ids = index.search(np.asarray([query], dtype="float32"), len(matrix))
+    return [
+        int(i)
+        for d, i in sorted(
+            zip(distances[0], ids[0], strict=True), key=lambda pair: (-pair[0], pair[1])
+        )[:20]
+    ]
 
 
 def retrieve(query, chunks):
     if not chunks or len(chunks) > 3000 or not lock.acquire(blocking=False):
         raise ValueError("Embedding capacity")
     try:
-        path = str(settings.embeddings.resolve(strict=True))
+        path = model_key()
         model = encoder(path)
-        keys = [(f.id, digest(path + "\0" + body)) for f, body in chunks]
+        keys = [(f.id, digest(path[1] + "\0" + body)) for f, body in chunks]
         cache = {}
         with Session() as db:
-            for file_id in dict.fromkeys(k[0] for k in keys):
-                for key, vector in db.execute(
-                    text("SELECT key,embedding FROM vectors WHERE file=:file").columns(
-                        embedding=JSON
-                    ),
-                    {"file": file_id},
+            ids = list(dict.fromkeys(k[0] for k in keys))
+            statement = (
+                text("SELECT file,key,embedding FROM vectors WHERE file IN :ids")
+                .bindparams(bindparam("ids", expanding=True))
+                .columns(embedding=JSON)
+            )
+            for offset in range(0, len(ids), 500):
+                for file_id, key, vector in db.execute(
+                    statement, {"ids": ids[offset : offset + 500]}
                 ):
                     cache[file_id, key] = vector
         missing = {k: body for k, (_, body) in zip(keys, chunks, strict=True) if k not in cache}
@@ -56,6 +98,11 @@ def retrieve(query, chunks):
                 cache[key] = list(map(float, vector))
                 rows.append({"file": key[0], "key": key[1], "v": cache[key]})
             with Session.begin() as db:
+                for file_id, old_key in cache.keys() - set(keys):
+                    db.execute(
+                        text("DELETE FROM vectors WHERE file=:file AND key=:key"),
+                        {"file": file_id, "key": old_key},
+                    )
                 db.execute(
                     text("INSERT OR IGNORE INTO vectors VALUES (:file,:key,:v)").bindparams(
                         bindparam("v", type_=JSON)

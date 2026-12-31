@@ -81,33 +81,47 @@ async function job(path, data) {
             job: id
         } = await api(path, data);
         const events = new EventSource("/api/jobs/" + id + "/events");
-        await new Promise((resolve, reject) => {
-            events.onerror = () => {
+        const update = j => {
+            notice(j.message || j.status);
+            if (["running", "queued"].includes(j.status)) {
+                $("notice").insertAdjacentHTML("beforeend", btn("Cancel", "cancel", id, "secondary"));
+                return false
+            }
+            return true
+        };
+        const result = await new Promise((resolve, reject) => {
+            events.onerror = async () => {
                 events.close();
-                reject(Error("Progress stream interrupted. Refresh to see saved records."))
+                // Poll only the existing job. Never repeat an approved submission.
+                try {
+                    for (let i = 0; i < 240; i++) {
+                        const record = await api("/jobs/" + id);
+                        const state = {...record.result, status:record.status};
+                        if (update(state)) return resolve(state);
+                        await new Promise(done => setTimeout(done, 1000))
+                    }
+                    reject(Error("Progress timed out. Check saved records before resubmitting."))
+                } catch {
+                    reject(Error("Lost contact with job #" + id + ". Check saved records after reconnecting."))
+                }
             };
-            events.onmessage = async e => {
-                const j = JSON.parse(e.data);
-                notice(j.message || j.status);
-                if (["running", "queued"].includes(j.status)) {
-                    $("notice").insertAdjacentHTML("beforeend", btn("Cancel", "cancel", id, "secondary"));
-                    return
-                }
-                events.close();
-                resolve();
-                if (path === "/sandbox/runs") {
-                    notice(j.comparison || (j.outcome === "failed" ? "Demo assertion failed · Cleanup " + j.cleanup :
-                        (j.outcome ? "Sandbox · " + j.outcome : j.status)));
-                    if (page === "Sandbox") await showSandbox();
-                    return;
-                }
-                if (j.status === "done") {
-                    notice("");
-                    if (j.repository) await init(j.repository);
-                    else await report(j.investigation)
+            events.onmessage = e => {
+                const state = JSON.parse(e.data);
+                if (update(state)) {
+                    events.close();
+                    resolve(state)
                 }
             }
-        })
+        });
+        if (path === "/sandbox/runs") {
+            notice(result.comparison || (result.outcome === "failed" ? "Demo assertion failed · Cleanup " + result.cleanup :
+                "Sandbox · " + (result.outcome || result.status)));
+            if (page === "Sandbox") await showSandbox()
+        } else if (result.status === "done") {
+            notice("");
+            if (result.repository) await init(result.repository);
+            else await report(result.investigation)
+        }
     } finally {
         busy = false
     }
@@ -197,10 +211,14 @@ async function show(p, value = "") {
     }
     if (p === "Static analysis") render(`<div class="panel"><h2>Ruff diagnostics</h2>${list(g.issues,i=>row(tag(i.code)+esc(i.message),esc(i.path+":"+i.line)),"No Ruff diagnostics in indexed files.")}</div>`);
     if (p === "Search") {
-        render(`<form class="panel actions" id="search"><input id="term" type="text" placeholder="Search functions, classes and source" required><button>Search</button></form><div id="details"></div>`);
+        render(`<form class="panel actions" id="search"><input id="term" type="text" placeholder="Search functions, classes and source" required maxlength="4000"><select aria-label="Retrieval mode" id="retrieval"><option value="hybrid">Hybrid</option><option value="keyword">Keyword</option><option value="semantic" ${health.semantic_configured?"":"disabled"}>Semantic ${health.semantic_configured?"":"· local encoder unavailable"}</option></select><button>Search</button></form><div id="details"></div>`);
         $("search").onsubmit = async e => {
             e.preventDefault();
-            const hits = await api(base() + "/search?q=" + encodeURIComponent($("term").value));
+            $("details").textContent="Searching local index…";
+            const hits = await api(base() + "/search?mode="+$("retrieval").value+"&q=" + encodeURIComponent($("term").value)).catch(error=>{
+                if (page===p) $("details").textContent="Search unavailable. Check the model or try keyword mode.";
+                throw error
+            });
             if (page!==p) return;
             $("details").innerHTML = list(hits, n => `<div class="panel mb-3">${row(btn(n.id,"impact",n.id),btn(n.path+":"+n.start,"source",n.path))}${tag(n.channels.join(" · "))}${block(n.excerpt)}</div>`);
             document.querySelectorAll("pre code").forEach(el => hljs.highlightElement(el))

@@ -109,3 +109,23 @@ def test_legacy_nested_values_and_incomplete_fragment():
     report["test_outputs"] = [{"password": "fixtureOnly"}]
     assert "fixtureOnly" not in str(project_report(report))
     assert project(report)["redacted"]
+
+
+def test_reject_cross_revision_and_out_of_range_quotes():
+    raw = "def line(): pass"
+    data = archive(raw)
+    citation = data["records"][0]
+    node = {"parser": {"path": "parser.py", "start": 1, "end": 1}}
+    files = {"parser.py": SimpleNamespace(body=raw, digest=checksum(raw))}
+    repo = SimpleNamespace(id=1, head=data["commit_hash"])
+    for change in ({"repository_id": 2}, {"commit_hash": "x"}, {"end_line": 2}, {"start_line": 0}):
+        assert not verify({**citation, **change}, repo, node, files)
+    for field, value, state in (
+        ("integrity_version", 88, "unverified"),
+        ("displayed_content_hash", None, "unverified"),
+        ("original_content_hash", "a" * 64, "failed"),
+        ("original_verification_status", "invalid", "unverified"),
+    ):
+        stored = project_report(data, fresh=True)
+        stored["records"][0][field] = value
+        assert project_report(stored)["records"][0]["original_verification_status"] == state

@@ -465,3 +465,193 @@ def test_vector_cache_isolation(client, monkeypatch, tmp_path):
     with Session() as db:
         assert db.scalar(text("SELECT count(*) FROM vectors")) == 1
     assert client.get(base + "/search?q=orange").json()[0]["id"].startswith("fruit")
+
+
+def test_retrieval_modes_and_legacy_policy(client, tmp_path, monkeypatch):
+    from backend.app.database.connection import Repository, Session
+
+    monkeypatch.setattr(settings, "approved", [tmp_path])
+    monkeypatch.setattr(settings, "embeddings", tmp_path / "missing")
+    (tmp_path / "logic.py").write_text('def example(): return 3\npassword={"k":"fixtureValue"}')
+    rid = wait(client, client.post("/api/repositories", json={"source": str(tmp_path)}))[
+        "repository"
+    ]
+    base = f"/api/repositories/{rid}"
+    url = base + "/search?q=example"
+    assert client.get(url + "&mode=keyword").json()[0]["channels"] == ["keyword"]
+    assert client.get(url + "&mode=semantic").status_code == 400
+    assert client.get(url + "&mode=unknown").status_code == 422
+    assert client.get(url).json()[0]["channels"] == ["keyword", "graph"]
+    assert "fixtureValue" not in client.get(base + "/source?path=logic.py").text
+    assert client.get(base + "/search?q=!").json() == []
+    with Session.begin() as db:
+        repo = db.get(Repository, rid)
+        repo.meta = {**repo.meta, "source_policy": 1}
+    assert client.get(base + "/graph").json()["reindex_required"]
+    assert client.get(base + "/source?path=logic.py").status_code == 409
+    assert client.get(url).status_code == 400
+
+
+def test_sanitized_job_failures(client):
+    from backend.app.services.job_manager import submit
+
+    def fail(error, progress):
+        raise error("privateValue")
+
+    for error, state in [
+        (TimeoutError, "failed"),
+        (InterruptedError, "cancelled"),
+        (RuntimeError, "failed"),
+    ]:
+        jid = submit("index", fail, error)["job"]
+        path = f"/api/jobs/{jid}"
+        stream = client.get(path + "/events").text
+        assert "privateValue" not in stream and client.get(path).json()["status"] == state
+    assert client.get("/api/jobs/9999999/events").text == ""
+
+
+def test_navigator_issue_boundaries(client, monkeypatch):
+    from backend.app.services import navigator
+
+    rid = wait(
+        client, client.post("/api/repositories", json={"source": "examples/buggy-demo-repository"})
+    )["repository"]
+    path = f"/api/repositories/{rid}/navigate"
+    link = "https://github.com/example/demo/issues/42"
+    monkeypatch.setattr(
+        navigator, "read_json", lambda *args, **kwargs: {"title": "discount_total", "body": None}
+    )
+    assert client.post(path, json={"issue": link}).json()["reading"]
+    monkeypatch.setattr(navigator, "read_json", lambda *args, **kwargs: {})
+    assert client.post(path, json={"issue": link}).status_code == 400
+    assert not client.post(path, json={"issue": "??"}).json()["reading"]
+
+
+def test_local_proposal_and_missing_model(client, monkeypatch):
+    from backend.app.agents import workflow
+    from backend.app.llm.ollama_client import Proposal
+
+    base = "/api/repositories/" + str(
+        wait(
+            client,
+            client.post("/api/repositories", json={"source": "examples/buggy-demo-repository"}),
+        )["repository"]
+    )
+
+    def generate(issue, records):
+        return Proposal(
+            evidence_id=records[0]["evidence_id"],
+            quote="subtotal - percent",
+            hypothesis="The amount may be treated as a fixed deduction",
+            replacement="",
+            contradicts=[],
+        )
+
+    monkeypatch.setattr(workflow, "generate", generate)
+    for available in (True, False):
+        monkeypatch.setattr(workflow, "available", lambda flag=available: flag)
+        key = wait(
+            client,
+            client.post(
+                base + "/investigations", json={"issue": "discount_total wrong", "ai": True}
+            ),
+        )["investigation"]
+        data = client.get(f"/api/reports/{key}").json()
+        assert data["mode"] == ("local AI" if available else "deterministic")
+        assert bool(data["rejected"]) != available
+        assert data["status"] == "unverified"
+    key = wait(client, client.post(base + "/investigations", json={"issue": "??"}))["investigation"]
+    assert client.get(f"/api/reports/{key}").json()["status"] == "inconclusive"
+
+
+def test_managed_removal_and_pending_job(client, tmp_path, monkeypatch):
+    from backend.app.database.connection import Repository, Session
+    from backend.app.ingestion.git_loader import location
+    from backend.app.services.job_manager import pending
+
+    monkeypatch.setattr(settings, "data", tmp_path)
+    url = "https://github.com/example/test"
+    path, _ = location(url)
+    path.mkdir(parents=True)
+    with Session.begin() as db:
+        repo = Repository(source=url, meta={}, head="a" * 40)
+        db.add(repo)
+        db.flush()
+        api = f"/api/repositories/{repo.id}"
+    with monkeypatch.context() as patch:
+        patch.setitem(pending, -1, object())
+        assert client.delete(api).status_code == 409 and path.is_dir()
+    assert client.delete(api).status_code == 200 and not path.exists()
+
+
+def test_remote_replacement_and_traversal_limit(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    from backend.app.ingestion import git_loader
+    from backend.app.ingestion.file_scanner import scan
+
+    monkeypatch.setattr(settings, "data", tmp_path)
+    url = "https://github.com/example/test"
+    dest, _ = git_loader.location(url)
+    dest.mkdir(parents=True)
+    (dest / "old").write_text("old")
+
+    def clone(_, *args, check):
+        assert git_loader.validate_git(args)
+        path = Path(args[-1])
+        path.mkdir()
+        (path / "new").write_text("new")
+        check()
+
+    monkeypatch.setattr(git_loader, "git", clone)
+    git_loader.location(url, True)
+    assert (dest / "new").is_file() and not (dest / "old").exists()
+    (dest / "link").symlink_to(dest / "new")
+    (dest / ("nested/" * 65)).mkdir(parents=True)
+    with pytest.raises(ValueError, match="traversal budget"):
+        scan(dest, False, None, print)
+
+
+def test_corrupt_snapshot_withheld_and_repaired(client, tmp_path, monkeypatch):
+    from backend.app.database.connection import File, Session
+
+    monkeypatch.setattr(settings, "approved", [tmp_path])
+    (tmp_path / "app.py").write_text("def safe(): return 1")
+
+    def load():
+        return wait(client, client.post("/api/repositories", json={"source": str(tmp_path)}))[
+            "repository"
+        ]
+
+    rid = load()
+    base = f"/api/repositories/{rid}"
+    with Session.begin() as db:
+        db.query(File).filter_by(repo=rid).one().body = 'password="fixtureValue"'
+    for suffix in ("/source?path=app.py", "/search?q=safe", "/graph"):
+        response = client.get(base + suffix)
+        assert response.status_code in (400, 409) and "fixtureValue" not in response.text
+    assert load() == rid
+    assert client.get(base + "/source?path=app.py").json()["body"] == "def safe(): return 1"
+    assert len(client.get(base + "/search?q=safe").json()) == 2
+
+
+def test_explicit_call_beats_semantically_similar_test(client, monkeypatch, tmp_path):
+    from backend.app.retrieval import hybrid_search
+
+    monkeypatch.setattr(settings, "embeddings", tmp_path)
+    monkeypatch.setattr(
+        hybrid_search,
+        "semantic",
+        lambda query, nodes, files: sorted(nodes, key=lambda n: n != "test_checkout.test_discount"),
+    )
+    rid = wait(
+        client, client.post("/api/repositories", json={"source": "examples/buggy-demo-repository"})
+    )["repository"]
+    path = f"/api/repositories/{rid}/search"
+    params = {"q": "Why does discount_total(200, 10) return 190 instead of 180?"}
+    top = client.get(path, params=params).json()[0]
+    assert top["id"] == "pricing.discount_total" and "named" in top["channels"]
+    assert (
+        client.get(path, params={**params, "mode": "semantic"}).json()[0]["id"]
+        == "test_checkout.test_discount"
+    )

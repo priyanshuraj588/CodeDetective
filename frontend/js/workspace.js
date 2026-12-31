@@ -28,7 +28,8 @@ function systemRow() {
 function settingsView() {
     render(`<section class="panel"><h2>Local services</h2>
         ${row("Model",tag(health.model)+" "+(health.available?"available":"offline"))}
-        ${row("Embeddings",health.semantic_configured?"Configured · check search channels":"Off · keyword and graph available")}
+        ${row("Embeddings",health.semantic_configured?"Local model configured · check search channels":"Off · keyword and graph available")}
+        ${row("FAISS",health.faiss_installed?"Installed":"Unavailable")}
         ${row("Sandbox",btn("Check availability","page","Sandbox"))}
         ${row("Free storage",health.disk_free_mib+" MiB")}
         ${row("Index limit",health.max_files+" files")}

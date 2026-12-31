@@ -8,7 +8,7 @@ import warnings
 
 from ..core.security import PATTERNS, redact
 
-POLICY_VERSION = 2
+POLICY_VERSION = 3
 MARKER = "[REDACTED]"
 _FIELD = re.compile(
     r"(?:^|_)(?:password|passwd|pwd|api_?key|secret|secret_?key|token|authorization|private_?key|access_?key)$",
@@ -45,6 +45,9 @@ def literal_values(target, value):
                 yield from literal_values(target, child)
         elif isinstance(value, (ast.List, ast.Tuple, ast.Set)):
             for item in value.elts:
+                yield from literal_values(target, item)
+        elif isinstance(value, ast.Dict):
+            for item in value.values:
                 yield from literal_values(target, item)
         elif isinstance(value, ast.Call):
             method = getattr(value.func, "attr", getattr(value.func, "id", ""))

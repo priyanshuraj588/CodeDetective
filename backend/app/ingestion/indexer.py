@@ -65,15 +65,18 @@ def index(source, progress):
     with Session() as db:
         repo = db.query(Repository).filter_by(source=source).first()
         old = {f.path: f for f in db.query(File).filter_by(repo=repo.id)} if repo else {}
+        unchanged = {
+            name
+            for name, f in old.items()
+            if hashes.get(name) == f.digest
+            and f.body == files.get(name)
+            and repo.meta.get("source_policy") == POLICY_VERSION
+        }
         parsed = {}
         for i, (name, body) in enumerate(files.items()):
             if i % 10 == 0:
                 progress(f"Analyzing {i + 1}/{len(files)}")
-            parsed[name] = (
-                old[name].parsed
-                if name in old and old[name].digest == hashes[name]
-                else analyze(name, body)
-            )
+            parsed[name] = old[name].parsed if name in unchanged else analyze(name, body)
             parsed[name]["redacted_lines"] = [
                 j for j, line in enumerate(body.splitlines(), 1) if MARKER in line
             ]
@@ -119,7 +122,7 @@ def index(source, progress):
         for cls in (Dependency, Commit, Symbol):
             db.query(cls).filter_by(repo=rid).delete()
         for name, f in old.items():
-            if hashes.get(name) != f.digest:
+            if name not in unchanged:
                 for n in f.parsed["nodes"]:
                     db.execute(
                         text("DELETE FROM chunks WHERE repo=:r AND name=:n"),
@@ -127,7 +130,7 @@ def index(source, progress):
                     )
                 db.delete(f)
         for name, body in files.items():
-            if name in old and old[name].digest == hashes[name]:
+            if name in unchanged:
                 continue
             db.add(File(repo=rid, path=name, digest=hashes[name], body=body, parsed=parsed[name]))
             lines = body.splitlines()
