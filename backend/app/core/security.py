@@ -4,12 +4,17 @@ import re
 from pathlib import Path
 
 GITHUB = re.compile(r"https://github\.com/([A-Za-z0-9][A-Za-z0-9-]{0,38})/([A-Za-z0-9_.-]{1,100})")
-SECRETS = re.compile(
+PATTERNS = re.compile(
     r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)"
-    r"|(?:gh[pousr]_|github_pat_|sk-|AKIA|ASIA)[a-zA-Z0-9_-]{12,}"
+    r"|(?:gh[pousr]_|github_pat_|sk-|AKIA|ASIA|xox[baprs]-|AIza)[a-zA-Z0-9_-]{12,}"
+    r"|eyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,}"
     r"|https?://[^/\s@]+@"
-    r"|\bBearer\s+[^\s,;]+"
-    r"|\b(?:password|passwd|api[_-]?key|secret|(?:access[_-]?)?token|authorization)\b['\"]?\s*[:=]\s*(?:['\"][^'\"\n]*['\"]|[^\n,;]+)",
+    r"|\bBearer\s+[^\s,;]+",
+    re.IGNORECASE | re.DOTALL,
+)
+SECRETS = re.compile(
+    PATTERNS.pattern
+    + r"""|\b(?:[\w-]*[_-])?(?:password|passwd|pwd|api[_-]?key|secret|secret[_-]?key|private[_-]?key|(?:access[_-]?|refresh[_-]?)?token|authorization)\b['"]?\s*[:=]\s*(?:["']{3}.*?(?:["']{3}|\Z)|['"][^'"\n]*['"]|[^\n,;]+)""",
     re.IGNORECASE | re.DOTALL,
 )
 

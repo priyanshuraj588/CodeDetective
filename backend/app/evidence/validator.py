@@ -1,4 +1,5 @@
 from ..ingestion.indexer import digest
+from ..ingestion.source_security import POLICY_VERSION
 
 
 def verify(item, repo, nodes, files):
@@ -46,6 +47,7 @@ def evidence(repo, ctx, hits):
             "end_line": end,
             "symbol_id": hit["id"],
             "source_excerpt": quote,
+            "source_policy": POLICY_VERSION,
             "content_hash": digest(quote),
             "evidence_type": "source",
             "channels": hit["channels"],

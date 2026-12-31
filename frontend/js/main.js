@@ -135,6 +135,9 @@ async function show(p, value = "") {
         render(hero("Investigate a bug", "Trace symptoms through your code and inspect the evidence behind each lead.", btn("Start investigation →", "page", "Investigate", "primary")) +
             `<div class="stats">${[["file-code-2","Python files",m.files],["braces","Symbols",m.symbols],["workflow","Relationships",m.edges],["triangle-alert","Diagnostics",m.issues]].map(([i,t,v])=>`<div class="stat"><span class="tile">${icon(i)}</span>${t}<strong>${v}</strong></div>`).join("")}</div>
  <div class="grid"><div class="panel"><h2>${icon("history")} Recent investigations</h2>${replayRows(rs.slice(0,5))}${btn("View all →","page","Replay")}</div><div class="panel"><h2>${icon("network")} Code structure</h2><div class="chart"><canvas id="chart"></canvas></div></div></div>`);
+        if (g.reindex_required) $("view").insertAdjacentHTML("afterbegin", "<p>Re-index to apply the current source filtering policy.</p>");
+        if (m.scan_diagnostics?.length) $("view").insertAdjacentHTML("beforeend",
+            `<details class="panel"><summary>Source filtering (${m.scan_diagnostics.length})</summary>${m.scan_diagnostics.map(d=>row(esc(d.path),tag(d.action)+" "+esc(d.reason))).join("")}</details>`);
         const counts = {};
         g.nodes.forEach(n => counts[n.kind] = (counts[n.kind] || 0) + 1);
         chart = new Chart($("chart"), {

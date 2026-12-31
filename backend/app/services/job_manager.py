@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Event, Lock
 
 from ..database.connection import Job, Session
+from ..ingestion.file_scanner import NoEligibleFiles
 
 pool = ThreadPoolExecutor(max_workers=1)
 pending = {}
@@ -57,6 +58,11 @@ def _submit(kind, fn, *args):
                     "output_limit": "output_limit",
                 }.get(result["outcome"], "done")
             save(state, result)
+        except NoEligibleFiles as exc:
+            save(
+                "failed",
+                {"message": "No eligible Python files", "scan_diagnostics": exc.diagnostics},
+            )
         except InterruptedError:
             save("cancelled", {})
         except TimeoutError:

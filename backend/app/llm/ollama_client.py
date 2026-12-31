@@ -10,6 +10,7 @@ from ..analysis.ast_parser import is_test
 from ..core.config import settings
 from ..core.http import read_json
 from ..core.security import redact
+from ..ingestion.source_security import sanitize_source
 
 URL = "http://127.0.0.1:11434/api"
 
@@ -34,7 +35,9 @@ def available():
 def generate(issue, records):
     samples = []
     for e in records:
-        if redact(e["source_excerpt"]) != e["source_excerpt"]:
+        if e.get("source_policy") is None and redact(e["source_excerpt"]) != e["source_excerpt"]:
+            continue
+        if sanitize_source(e["source_excerpt"]) != e["source_excerpt"]:
             continue
         sample = [e["evidence_id"], e["source_excerpt"]]
         if len(str(samples)) + len(str(sample)) > 2100:

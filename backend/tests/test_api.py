@@ -79,7 +79,7 @@ def test_history(client, tmp_path, monkeypatch):
     author = Actor("Demo", "demo@example.org")
     f = tmp_path / "sample.py"
     for i in range(2):
-        f.write_text(f"def price(): return {i}\n")
+        f.write_text(f'def price(): return {i}\npassword = """fixtureOnly{i}\nfixtureOnly"""\n')
         repo.index.add(["sample.py"])
         repo.index.commit(f"change {i}", author=author, committer=author)
     f.write_text("uncommitted")
@@ -91,6 +91,7 @@ def test_history(client, tmp_path, monkeypatch):
     assert "+def price" in data["diff"]
     assert data["changed_symbols"] == ["sample.price"]
     assert "return 1" in data["blame"]
+    assert "fixtureOnly" not in str(data) and "[REDACTED]" in data["blame"]
     assert f.read_text() == "uncommitted"
 
 
@@ -243,3 +244,85 @@ def test_sandbox_cancel_inflight(client, monkeypatch):
     assert removed.wait(2)
     assert "cancelled" in client.get(f"/api/jobs/{job}/events").text
     assert client.get(f"/api/jobs/{job}").json()["result"]["cleanup"] == "confirmed"
+
+
+def test_source_boundaries(client, tmp_path, monkeypatch, caplog):
+    from sqlalchemy import text
+
+    from backend.app.agents import workflow
+    from backend.app.database.connection import File, Investigation, Session
+    from backend.app.llm import ollama_client
+    from backend.app.retrieval import hybrid_search
+
+    monkeypatch.setattr(settings, "approved", [tmp_path])
+    monkeypatch.setattr(settings, "embeddings", tmp_path)
+    samples = []
+
+    def capture(query, nodes, files):
+        samples.extend(hybrid_search.excerpt(n, files) for n in nodes.values())
+        return []
+
+    prompts = []
+
+    def model(url, **kwargs):
+        prompts.append(kwargs["payload"])
+        return {}
+
+    monkeypatch.setattr(hybrid_search, "semantic", capture)
+    monkeypatch.setattr(workflow, "available", lambda: True)
+    monkeypatch.setattr(ollama_client, "read_json", model)
+    module = tmp_path / "token.py"
+    module.write_text("def old(): return 0")
+
+    def load():
+        return wait(client, client.post("/api/repositories", json={"source": str(tmp_path)}))[
+            "repository"
+        ]
+
+    rid = load()
+    base = f"/api/repositories/{rid}"
+    module.write_text(
+        'password = """fixtureOnly\nfixtureOnly"""\ndef parse(text):\n    token = text.strip()\n    return token\n'
+    )
+    (tmp_path / "test_parser.py").write_text(
+        'from token import parse\ndef test_parse(): return parse("a")'
+    )
+    (tmp_path / "broken.py").write_text('api_key = "fixtureOnly')
+    assert load() == load() == rid
+    graph = client.get(base + "/graph").json()
+    assert "token.old" not in str(graph)
+    assert any(e["target"] == "token.parse" and e["resolved"] for e in graph["edges"])
+    impact = client.get(base + "/impact?target=token.parse").json()
+    assert impact["tests"][0]["path"] == "test_parser.py"
+    results = client.get(base + "/search?q=parse").json()
+    assert any(
+        n["id"] == "token.parse" and n["start"] == 3 and "text.strip()" in n["excerpt"]
+        for n in results
+    )
+    notes = next(r for r in client.get("/api/repositories").json() if r["id"] == rid)["meta"][
+        "scan_diagnostics"
+    ]
+    assert {n["action"] for n in notes} == {"excluded", "redacted"}
+    key = wait(
+        client, client.post(base + "/investigations", json={"issue": "parse failure", "ai": True})
+    )["investigation"]
+    assert "text.strip()" in str(prompts) and "text.strip()" in str(samples)
+    with Session() as db:
+        chunks = db.execute(text("SELECT * FROM chunks WHERE repo=:r"), {"r": rid}).all()
+        source = [(f.body, f.parsed) for f in db.query(File).filter_by(repo=rid)]
+        report = db.get(Investigation, key).report
+    assert "fixtureOnly" not in str(
+        (
+            samples,
+            prompts,
+            chunks,
+            source,
+            report,
+            results,
+            graph,
+            impact,
+            notes,
+            caplog.text,
+            client.get(f"/api/reports/{key}").text,
+        )
+    )

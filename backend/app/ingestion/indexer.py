@@ -13,6 +13,7 @@ from ..core.process import bounded
 from ..database.connection import Commit, Dependency, File, Repository, Revision, Session, Symbol
 from .file_scanner import scan
 from .git_loader import git, history, location
+from .source_security import MARKER, POLICY_VERSION
 
 
 def digest(body):
@@ -52,7 +53,8 @@ def index(source, progress):
     head = (
         git(path, "rev-parse", "--verify", "HEAD^{commit}").decode().strip() if committed else None
     )
-    files = scan(path, committed, head, progress)
+    diagnostics = []
+    files = scan(path, committed, head, progress, diagnostics)
     hashes = {k: digest(v) for k, v in files.items()}
     head_id = head or "snapshot-" + digest(json.dumps(hashes, sort_keys=True))
     commits = history(path, head)
@@ -68,6 +70,9 @@ def index(source, progress):
                 if name in old and old[name].digest == hashes[name]
                 else analyze(name, body)
             )
+            parsed[name]["redacted_lines"] = [
+                j for j, line in enumerate(body.splitlines(), 1) if MARKER in line
+            ]
         if sum(len(v["nodes"]) + len(v["refs"]) for v in parsed.values()) > 100_000:
             raise ValueError("Graph limit exceeded")
         nodes, edges = resolve(parsed.values())
@@ -99,6 +104,8 @@ def index(source, progress):
         repo.head = head_id
         repo.meta = {
             "language": "Python",
+            "source_policy": POLICY_VERSION,
+            "scan_diagnostics": diagnostics,
             "files": len(files),
             "symbols": len(nodes),
             "edges": len(edges),

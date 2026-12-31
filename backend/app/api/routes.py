@@ -10,12 +10,13 @@ from sqlalchemy import text
 
 from ..agents.workflow import run
 from ..analysis.dependency_graph import impact
-from ..analysis.git_analyzer import changed_symbols
+from ..analysis.git_analyzer import safe_history
 from ..core.config import settings
 from ..core.security import redact
 from ..database.connection import Commit, File, Investigation, Job, Repository, Session, session
-from ..ingestion.git_loader import git, location
+from ..ingestion.git_loader import location
 from ..ingestion.indexer import index
+from ..ingestion.source_security import POLICY_VERSION
 from ..llm.ollama_client import available
 from ..retrieval.hybrid_search import context, search
 from ..services.job_manager import pending, request_cancel, submit
@@ -75,7 +76,9 @@ def remove(rid: int, db=DB):
 
 @router.get("/repositories/{rid}/graph")
 def graph(rid: int, db=DB):
-    get(db, Repository, rid)
+    repo = get(db, Repository, rid)
+    if repo.meta.get("source_policy") != POLICY_VERSION:
+        return {"nodes": [], "edges": [], "commits": [], "issues": [], "reindex_required": True}
     nodes, edges, files, commits = context(db, rid)
     return {
         "nodes": list(nodes.values()),
@@ -88,7 +91,7 @@ def graph(rid: int, db=DB):
 @router.get("/repositories/{rid}/search")
 def find(rid: int, q: str = Query(min_length=1, max_length=4000), db=DB):
     get(db, Repository, rid)
-    return redact(search(db, rid, q, context(db, rid))[0])
+    return search(db, rid, q, context(db, rid))[0]
 
 
 @router.get("/repositories/{rid}/impact")
@@ -108,23 +111,9 @@ def history(rid: int, path: str, revision: str = "", db=DB):
     commits = [c.info for c in db.query(Commit).filter_by(repo=rid) if path in c.info["files"]]
     if revision and revision not in [c["hash"] for c in commits]:
         raise ValueError("Unknown commit")
-    diff = git(
-        root,
-        "show",
-        "--no-ext-diff",
-        "--no-textconv",
-        "--format=",
-        revision or repo.head,
-        "--",
-        path,
-    )
-    blame = git(root, "blame", "--no-textconv", "-s", repo.head, "--", path)
-    return {
-        "commits": commits,
-        "changed_symbols": changed_symbols(root, revision or repo.head, path),
-        "diff": redact(diff.decode(errors="replace"))[:50000],
-        "blame": redact(blame.decode(errors="replace"))[:50000],
-    }
+    if repo.meta.get("source_policy") != POLICY_VERSION:
+        raise HTTPException(409, "Re-index required")
+    return {"commits": commits, **safe_history(root, revision or repo.head, repo.head, path)}
 
 
 class Report(BaseModel, extra="forbid", strict=True):

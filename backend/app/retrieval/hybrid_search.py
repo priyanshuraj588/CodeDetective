@@ -6,11 +6,16 @@ from sqlalchemy import text
 
 from ..analysis.dependency_graph import network
 from ..core.config import settings
-from ..database.connection import Commit, Dependency, File, Symbol
+from ..core.security import redact
+from ..database.connection import Commit, Dependency, File, Repository, Symbol
 from ..ingestion.indexer import digest
+from ..ingestion.source_security import POLICY_VERSION
 
 
 def context(db, rid):
+    repo = db.get(Repository, rid)
+    if not repo or repo.meta.get("source_policy") != POLICY_VERSION:
+        raise ValueError("Re-index required for source filtering")
     nodes = {n.name: n.info for n in db.query(Symbol).filter_by(repo=rid)}
     edges = [e.info for e in db.query(Dependency).filter_by(repo=rid)]
     files = {f.path: f for f in db.query(File).filter_by(repo=rid)}
@@ -77,7 +82,7 @@ def search(db, rid, query, ctx):
     lists = {"keyword": hits}
     if settings.embeddings:
         try:
-            lists["semantic"] = semantic(query, nodes, files)
+            lists["semantic"] = semantic(redact(query), nodes, files)
         except (ImportError, RuntimeError, ValueError, OSError):
             logging.getLogger(__name__).warning("Local embeddings unavailable")
     g = network(nodes, edges).to_undirected()
