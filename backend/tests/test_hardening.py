@@ -164,3 +164,48 @@ def test_ollama_malformed(monkeypatch):
     assert not ollama_client.available()
     with pytest.raises(ValueError, match="quotable"):
         ollama_client.generate("trace", [{"source_excerpt": "password=example"}])
+
+
+def test_clone_cancellation_preserves_previous_snapshot(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "data", tmp_path)
+    url = "https://github.com/example/demo"
+    target, _ = git_loader.location(url)
+    target.mkdir(parents=True)
+    marker = target / "previous"
+    marker.write_bytes(b"preserved")
+
+    def interrupt():
+        raise InterruptedError
+
+    def clone(*args, check):
+        Path(args[-1]).mkdir()
+        check()
+
+    monkeypatch.setattr(git_loader, "git", clone)
+    with pytest.raises(InterruptedError):
+        git_loader.location(url, True, interrupt)
+    assert list(target.parent.iterdir()) == [target]
+    assert marker.read_bytes() == b"preserved"
+
+
+def test_replace_file_with_symlink_before_open(tmp_path, monkeypatch):
+    import os
+
+    root = tmp_path / "root"
+    root.mkdir()
+    path = root / "original.py"
+    path.write_text("original")
+    outside = tmp_path / "outside.py"
+    outside.write_text("sensitive")
+    real_open = os.open
+
+    def swap(name, flags, *args, **kwargs):
+        if name == path.name:
+            path.rename(root / "old")
+            path.symlink_to(outside)
+        return real_open(name, flags, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", swap)
+    with pytest.raises(OSError):
+        scan(root, False, None, print)
+    assert path.is_symlink()
