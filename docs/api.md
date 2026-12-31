@@ -19,3 +19,15 @@ The machine-readable contract lives at /openapi.json. Use the same origin, JSON 
 | GET /reports/{id}?download=true | Export JSON |
 
 Queued requests return HTTP 202 with a job ID. Read the final result for the repository or investigation ID.
+
+## Sandbox operations
+
+| Request | Purpose |
+| --- | --- |
+| GET /sandbox/status | Enabled, rootless daemon and readiness state, pinned image, source digest and limits |
+| GET /sandbox/runs | Latest 25 sandbox jobs with progress or recorded results |
+| POST /sandbox/runs | Queue the fixed operation with explicit consent and one-time local approval |
+
+All POST bodies must use application/json with Content-Length up to 65,536 bytes. Sandbox submission requires a matching Origin, X-CodeDetective set to 1 and exactly three fields. Use operation `pricing-regression`, approved boolean true and code from the [terminal approval workflow](setup.md#restricted-pricing-demo). Extra fields are rejected. A busy worker returns 409. Generate a fresh code after a rejected or interrupted attempt.
+
+Use the standard jobs endpoints to monitor or cancel. A job with status done and outcome failed means the regression ran and the assertion failed. Infrastructure errors, cancellation, timeout and output_limit have separate statuses. Inspect cleanup independently. Health reports the opt-in setting. The sandbox status endpoint is authoritative for readiness.

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0 — Security hardening and restricted test sandbox (unreleased)
+
+- Added a disabled-by-default, rootless Docker pricing check for a single verified demo source file. Added per-run local authorization, resource checks, cleanup and execution history.
+- Restricted Git operations and URLs, hardened descriptor-relative file reads and bounded subprocess output, HTTP responses and job admission.
+- Added pattern-based secret redaction, stricter browser and request checks, and model-output isolation tests.
+- Added a sandbox dashboard with explicit approval, progress, cancellation, escaped output and failure states. No imported project or patch execution is supported.
+- Enforced the 82% backend coverage floor. See the [local verification record](docs/reviews/v0.2.0.md) for production limits and test scope.
+
 ## 0.1.0 — Core Investigation Engine (pre-release)
 
 ### Added

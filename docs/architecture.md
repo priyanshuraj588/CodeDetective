@@ -19,4 +19,10 @@ Reports retain the submitted description, source excerpts, settings, actions, fi
 
 Run a single Uvicorn worker. The queue is in memory and job state is in SQLite. Cancellation and the 180-second deadline take effect at progress checkpoints. Restarting marks stale jobs interrupted. Re-submit work after a restart.
 
-The current trust boundary is a single local user. There is no repository test runner. A future isolated runner must obtain explicit approval and keep proposed changes away from original checkouts. See [security](../SECURITY.md).
+## Sandbox boundary
+
+The sandbox API is independent of investigation and retrieval. It accepts only a fixed demo operation. A strict FastAPI schema, matched browser Origin and consumed local code gate entry to the shared worker. The application refuses a run while the worker is busy. A single lock protects queue admission and cancellation lookup. At most eight jobs can be pending, including the active job.
+
+The executor checks the local rootless Docker CLI, builds a constant argument list, verifies demo bytes and passes the fixed program through stdin. The container has no checkout mount and no model connection. Docker output is bounded and the job result is saved to the existing jobs table. No schema migration is needed. The dashboard uses the same SSE and cancellation path as indexing and investigation.
+
+The analysis service remains available without Docker or Ollama. Model text and patches have no route to an execution capability. See the [sandbox threat model](sandbox-security.md) for scope and the [security policy](../SECURITY.md) for host assumptions.
