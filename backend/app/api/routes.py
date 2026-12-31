@@ -12,12 +12,13 @@ from ..agents.workflow import run
 from ..analysis.dependency_graph import impact
 from ..analysis.git_analyzer import changed_symbols
 from ..core.config import settings
+from ..core.security import redact
 from ..database.connection import Commit, File, Investigation, Job, Repository, Session, session
 from ..ingestion.git_loader import git, location
 from ..ingestion.indexer import index
 from ..llm.ollama_client import available
 from ..retrieval.hybrid_search import context, search
-from ..services.job_manager import pending, submit
+from ..services.job_manager import pending, request_cancel, submit
 
 router = APIRouter(prefix="/api")
 DB = Depends(session)
@@ -47,7 +48,7 @@ def repositories(db=DB):
     return db.query(Repository).all()
 
 
-class Source(BaseModel):
+class Source(BaseModel, extra="forbid", strict=True):
     source: str = Field(min_length=1, max_length=300)
 
 
@@ -87,7 +88,7 @@ def graph(rid: int, db=DB):
 @router.get("/repositories/{rid}/search")
 def find(rid: int, q: str = Query(min_length=1, max_length=4000), db=DB):
     get(db, Repository, rid)
-    return search(db, rid, q, context(db, rid))[0]
+    return redact(search(db, rid, q, context(db, rid))[0])
 
 
 @router.get("/repositories/{rid}/impact")
@@ -121,12 +122,12 @@ def history(rid: int, path: str, revision: str = "", db=DB):
     return {
         "commits": commits,
         "changed_symbols": changed_symbols(root, revision or repo.head, path),
-        "diff": diff[:50000].decode(errors="replace"),
-        "blame": blame[:50000].decode(errors="replace"),
+        "diff": redact(diff.decode(errors="replace"))[:50000],
+        "blame": redact(blame.decode(errors="replace"))[:50000],
     }
 
 
-class Report(BaseModel):
+class Report(BaseModel, extra="forbid", strict=True):
     issue: str = Field(min_length=2, max_length=12000)
     ai: bool = False
 
@@ -140,7 +141,7 @@ def investigate(rid: int, data: Report, db=DB):
 @router.get("/repositories/{rid}/replay")
 def list_reports(rid: int, db=DB):
     return [
-        {"id": r.id, "issue": r.report["issue"][:100], "status": r.report["status"]}
+        {"id": r.id, "issue": redact(r.report["issue"])[:100], "status": r.report["status"]}
         for r in db.query(Investigation).filter_by(repo=rid).order_by(Investigation.id.desc())
     ]
 
@@ -148,7 +149,7 @@ def list_reports(rid: int, db=DB):
 @router.get("/reports/{key}")
 def report(key: int, download: bool = False, db=DB):
     return JSONResponse(
-        get(db, Investigation, key).report,
+        redact(get(db, Investigation, key).report),
         headers={"Content-Disposition": f'attachment; filename="investigation-{key}.json"'}
         if download
         else {},
@@ -162,9 +163,7 @@ def job(jid: int, db=DB):
 
 @router.delete("/jobs/{jid}")
 def cancel(jid: int):
-    if jid in pending:
-        pending[jid].set()
-    return {"requested": jid in pending}
+    return {"requested": request_cancel(jid)}
 
 
 @router.get("/jobs/{jid}/events")

@@ -3,16 +3,18 @@ import re
 import httpx
 
 from ..analysis.dependency_graph import impact
+from ..core.security import github, redact
 from ..retrieval.hybrid_search import context, search
 
 
 def roadmap(db, rid, issue):
-    if issue.startswith(("https:", "http:")):
+    if re.match(r"^\s*[a-zA-Z]+://", issue):
         match = re.fullmatch(
             r"https://github\.com/([\w-]+)/([\w.-]+)/issues/([0-9]+)", issue, re.ASCII
         )
         if not match or match[2] in (".", ".."):
             raise ValueError("Use a public GitHub issue link")
+        github(issue.rsplit("/issues/", 1)[0])
         with httpx.Client(timeout=8, trust_env=False) as client:
             try:
                 data = (
@@ -27,7 +29,7 @@ def roadmap(db, rid, issue):
         issue = data["title"] + " " + (data.get("body") or "")[:4000]
     ctx = context(db, rid)
     nodes, edges, _, commits = ctx
-    hits, _ = search(db, rid, issue, ctx)
+    hits, _ = search(db, rid, redact(issue), ctx)
     if not hits:
         return {
             "reading": [],

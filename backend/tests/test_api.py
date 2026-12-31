@@ -105,3 +105,27 @@ def test_navigator(client):
     impact = client.get(path + "/impact?target=pricing.discount_total").json()
     assert "POST /orders" in impact["endpoints"]
     assert impact["tests"][0]["path"] == "test_checkout.py"
+
+
+def test_reject_and_redact(client):
+    url = "/api/repositories"
+    assert client.post(url, content="A" * 65537).status_code == 413
+    assert client.post(url, content="{}").status_code == 415
+    assert client.post(url, json={}, headers={"x-codedetective": "0"}).status_code == 403
+    assert client.post(url, json={}, headers={"origin": "null"}).status_code == 403
+    assert client.post(url, json={}, headers={"sec-fetch-site": "cross-site"}).status_code == 403
+    assert client.get(url, headers={"Host": "localhost:foo"}).status_code == 400
+    invalid = client.post(url, json={"source": "../", "extra": "private-value"})
+    assert invalid.status_code == 422 and "private-value" not in invalid.text
+    rid = wait(client, client.post(url, json={"source": "examples/buggy-demo-repository"}))[
+        "repository"
+    ]
+    key = wait(
+        client,
+        client.post(
+            f"{url}/{rid}/investigations", json={"issue": "discount_total token=private-value"}
+        ),
+    )["investigation"]
+    response = client.get(f"/api/reports/{key}?download=true")
+    assert response.status_code == 200 and "private-value" not in response.text
+    assert "[REDACTED]" in response.text
