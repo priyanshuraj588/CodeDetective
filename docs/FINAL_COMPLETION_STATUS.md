@@ -1,8 +1,10 @@
 # Completion checkpoint
 
-Branch feat/v1.0.0-project-completion from e0d8aa1. Proposed development pre-release. No publication.
+Local branch feat/v1.0.0-project-completion. Published baseline e0d8aa1. The previous checkpoint 171add8 passed 93 tests at 91.06% on rerun.
 
-- Baseline 86 tests at 90.67%. Resource checks and recovery ec9835e. Retrieval and comparison ffe9b23. Workspace, browser tests and benchmarks 24c7431.
-- Final 93 tests at 91.18%, two additional Chrome tests, Ruff, Bandit medium/high, pip check and pinned-list audits passed. Local Qwen returned a validated proposal. Synthetic vector and Docker operations were mock-tested.
-- Preview used CD_DATA=data/completion-demo and CD_PORT=8010 with sandbox disabled. Port 8000 was occupied. The existing database was left alone.
-- Next review the [draft PR and issue gates](reviews/completion.md). Obtain approval before live Docker comparison or recovery tests and large downloads. Encoder, FAISS, real-world evaluation, automated bisection, hard quotas and controlled counterfactual experiments remain open. See [release notes](releases/completion.md).
+- e62c15b added approved pricing interventions and bounded Git bisection. Live Docker comparison, fractional input, four bisection probes, timeout and journal recovery passed.
+- 27c27fb added verified MiniLM and FAISS, public defect evaluation, snapshot integrity checks, policy 3, retrieval controls and progress recovery.
+- 2ea3159 exercises indexed prompt injection and rejection of unsupported execution claims. The optional installer passed with cached artifacts in a fresh environment.
+- 122 backend tests passed at 95.42% coverage. Two Chrome and two live semantic checks passed. Ruff, Bandit medium/high, pip consistency and Python advisory checks passed. Live Qwen completed in 20.95 seconds.
+- Preview on http://127.0.0.1:8010 uses data/completion-demo. Port 8000 was left running. Start with `./scripts/preview.sh`. The reviewed session used CD_SANDBOX_ENABLED=true with separate codes. No imported code ran.
+- Local release candidate only. Next verify cold-cache setup and hard resource controls, seek separate approval for disruptive tests and expand the two ambiguous benchmark misses. See [review](reviews/completion.md), [benchmark](benchmarks.md) and [notes](releases/completion.md). No publication authorized.

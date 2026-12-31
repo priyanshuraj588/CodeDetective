@@ -1,12 +1,12 @@
-# CodeDetective · development pre-release notes
+# CodeDetective · local v1.0.0 release candidate
 
-Target version 1.0.0 remains under review. This branch builds on v0.2.0. It has no published release or tag.
+Unpublished review build based on v0.2.0. No release tag has been created.
 
-- Follow a symptom from the source explorer to callers, test candidates and matching Git revisions.
-- Inspect predicted alternatives and an authored pricing correction, compare saved investigations and export Markdown or JSON.
-- Run offline with SQLite and NetworkX. Local Qwen assistance is optional. Vector search requires additional local assets.
-- Filter untrusted source in bounded workers and recover tracked demo containers under a Linux file lock.
+- Search indexed Python with SQLite, graph and Git evidence or optional CPU MiniLM and FAISS. Direct call expressions contribute a separate ranking channel.
+- Trace callers and test recommendations, review alternatives, compare saved investigations and export JSON or Markdown.
+- Reproduce the pricing failure, compare a pinned correction, check a fractional input or bisect a disposable five-commit Git fixture under separate rootless Docker approvals.
+- Recover interrupted progress by polling. Reconcile journalled containers, check indexed content digests and reject legacy indexes until re-scanned.
 
-[Back up and migrate](../setup.md#upgrade-and-troubleshooting), then launch with `./scripts/run.sh`. Follow the [demo](../../README.md#investigate-the-included-example). Keep the optional sandbox off unless reviewing a specifically approved demo run.
+Use [setup and migration](../setup.md) before upgrading. The isolated preview uses `./scripts/preview.sh` on port 8010. For the full demonstration follow the [README](../../README.md#investigate-the-included-example). The optional sandbox requires explicit opt-in.
 
-The comparison runner has mock verification only. Arbitrary patch execution and automated bisection are unavailable. Live vector evaluation and production isolation remain open. See the [review and tests](../reviews/completion.md) and [benchmarks](../benchmarks.md).
+The core suite passed 122 tests with 95.42% coverage. Two Chrome and two real semantic checks also passed. See the [acceptance record](../reviews/completion.md) and [benchmark](../benchmarks.md). Hard host quotas, daemon-loss testing, cold-cache setup verification and broad accessibility testing remain open. This build is intended for local evaluation with trusted machine access.

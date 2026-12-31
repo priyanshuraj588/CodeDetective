@@ -2,7 +2,7 @@
 
 ## Scope and threat model
 
-This branch accepts `pricing-regression` or `pricing-comparison`. Each code is bound to its operation. The bundled Python function is first-party code pinned by SHA-256. The HTTP interface has no fields for source, directory, image, arguments or shell text. Opening the screen, indexing a project, asking the model a question or installing Docker cannot start the demo.
+This branch accepts `pricing-regression`, `pricing-comparison`, `pricing-counterfactual` and `pricing-bisect`. Each code is bound to its operation. The bundled Python function is first-party code pinned by SHA-256. The HTTP interface has no fields for source, directory, image, arguments or shell text. Opening the screen, indexing a project, asking the model a question or installing Docker cannot start the demo.
 
 Treat imported repositories, Git history, logs, issue text, model output, browser requests and container output as untrusted. Protect the original checkout, host credentials, private services and local machine resources. Threats include coercing a local service through another website, injecting a different command, swapping the demo, exposing host files and leaving a runaway process.
 
@@ -43,4 +43,12 @@ Docker shares the kernel. Rootless mode reduces host privilege but cannot elimin
 
 The comparison code permits at most two fresh containers with the same regression. Only a verified policy marker, baseline assertion failure and confirmed removal permit the second run. The application derives the correction from the pinned bytes using one fixed substitution and checks a second SHA-256. The API never consumes a diff. The baseline outcome remains separate from the nested after result. Inspect each result for cancellation, timeout or unconfirmed cleanup. Comparison results live in sandbox history independently of investigation reports.
 
-Separate Linux file locks serialize one-time token consumption and execution per private data directory. The runner records a unique name in .active-demo before creation. When enabled, startup and the next approved run retry cleanup of that name with the pricing label, removing by container ID. Uncertain recovery blocks that run. Missing journals, power loss, concurrent daemon changes and containers created by earlier versions still require manual review. Live recovery and comparison are unverified.
+Separate Linux file locks serialize one-time token consumption and execution per private data directory. The runner records a unique name in .active-demo before creation. When enabled, startup and the next approved run retry cleanup of that name with the pricing label, removing by container ID. Uncertain recovery blocks that run. Missing journals, power loss, concurrent daemon changes and containers created by earlier versions still require manual review. Live comparison and reconciliation of a created, unstarted container passed. Daemon interruption remains untested.
+
+## Live fixture verification
+
+A separate user authorization covered this session’s bounded checks. The browser submitted operation-specific one-time approvals to rootless Docker 29.10.2. The comparison observed 190 then 180. The counterfactual observed 190 then 199.9 after changing the input from 10 to 0.1. Four bisection probes observed pass, fail, pass, fail and selected fixture commit 96a50ddd19ab8fc82066b272c227d084b4ed088c. All eight checks confirmed cleanup. Bisection assumes a single monotonic transition. It does not locate a regression in the selected imported repository.
+
+A separate baseline check with the client deadline shortened to 50 ms timed out and confirmed removal. A created, unstarted container was inspected and reconciled twice. The first reconciliation removed it, the second found no outstanding work. A final label query returned no containers. Inspection showed network none, no mounts, read-only root, unprivileged mode, 0.5 CPU, 128 MiB and 32 PIDs. The live harness also checked kernel-observed cgroups, identity, seccomp, capabilities and interfaces. No resource exhaustion, escape attempts or daemon disruption were performed. Mock tests cover additional failure paths.
+
+[Comparison](screenshots/compare.png) · [Counterfactual](screenshots/counterfactual.png) · [Bisection](screenshots/bisect.png)

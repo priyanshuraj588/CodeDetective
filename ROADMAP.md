@@ -1,10 +1,10 @@
 # Roadmap
 
-The published baseline is the [v0.2.0 restricted pre-release](docs/releases/v0.2.0.md). The current development branch targets v1.0.0. The [issue review](docs/reviews/completion.md#remaining-acceptance-work) lists evidence and unverified acceptance criteria for all ten open issues.
+The published baseline is [v0.2.0](docs/releases/v0.2.0.md). The [local release candidate review](docs/reviews/completion.md) maps evidence and remaining checks to the ten open issues.
 
-1. **P0 · #1 and #8** Review the comparison policy and runner recovery before separately approved live tests. Address hard resource quotas and package integrity.
-2. **P1 · #2–4** Validate the two-run demo, archive controlled experiments and design a pinned historical fixture set before enabling bisection.
-3. **P1 · #5–7** Verify a trusted local encoder and FAISS, then evaluate retrieval on redistributable fault cases.
-4. **P2 · #9–10** Profile larger inputs, bound API responses and test keyboard use, interruption and recovery.
+1. **Security and runner recovery · #1, #8** Evaluate hard transfer and host storage quotas, failure under pressure, daemon outages and full dependency hash locking.
+2. **Experiment design · #2–4** Extend repeated controlled trials and immutable revision-linked evidence within a separately reviewed policy. Keep imported histories read-only.
+3. **Retrieval quality · #5–7** Address ambiguous reports and expand the real defect benchmark with independent query authors and additional projects.
+4. **Performance and accessibility · #9–10** Measure larger projects, reduce model fingerprint and index reconstruction overhead, and verify assistive technology navigation.
 
-No milestone authorizes execution, publication or checkout changes.
+No roadmap item authorizes execution, publication or changes to external checkouts.

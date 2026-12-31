@@ -51,7 +51,7 @@ In a second terminal run `./scripts/ollama.sh list`. If necessary, run `./script
 
 ## Experimental retrieval and optional coverage
 
-The embedding adapter needs Sentence Transformers, CPU PyTorch and NumPy, optionally faiss-cpu. These are outside the tested dependency set. CD_EMBEDDINGS points to a trusted local all-MiniLM-L6-v2 directory. Use a distinct directory after replacing weights so cached vectors stay separate. Live model and vector index validation are pending.
+The tested adapter uses CPU PyTorch, Sentence Transformers, NumPy and FAISS. CD_EMBEDDINGS selects a trusted local directory. See the [CPU setup](#cpu-semantic-preview).
 
 CD_COVERAGE accepts a JSON mapping from exact repository source to a trusted Coverage.py JSON file exported with --show-contexts. Include a top-level commit_hash matching HEAD, repository-relative paths and pytest node IDs as contexts. Re-index to consume it. CodeDetective does not invoke repository tests to produce coverage.
 
@@ -128,4 +128,27 @@ Stop the previous instance before upgrading its database. Back up the complete p
 
 If port 8000 is busy, use `CD_PORT=8010 CD_DATA=data/trial ./scripts/run.sh` from the shell and open http://127.0.0.1:8010. If indexing fails, check available space, folder approval, parser complexity and size limits. Large directories can exceed the cooperative 180-second deadline. If inference fails, inspect report diagnostics and check the exact model tag with Ollama. An empty timeline for a plain folder is expected.
 
-For a separately approved two-run check select **Compare baseline and pinned correction** in Sandbox. Issue the matching code with `.venv/bin/python -m backend.app.sandbox.approval --compare`. Review both cleanup states. A successful run tests only the bundled pricing input. This new workflow has only been tested with mocked Docker.
+For a separately approved two-run check select **Compare baseline and pinned correction** in Sandbox. Issue the matching code with `.venv/bin/python -m backend.app.sandbox.approval --compare`. Review both cleanup states. A successful run tests only the bundled pricing input. A live rootless run confirmed the two expected outcomes and both removals.
+
+## CPU semantic preview
+
+The optional setup requires a network connection, disk for a separate environment and a CPU-compatible x86-64 Linux installation. Review the scripts before running. The tested environment was installed incrementally using these package versions. The combined installer passed in a fresh project-local environment with previously downloaded wheels and a verified model snapshot. A fully cold-cache run remains unverified.
+
+```bash
+./scripts/setup-semantic.sh
+./scripts/preview.sh
+```
+
+The preview runs on [port 8010](http://127.0.0.1:8010) using data/completion-demo. It selects .venv-semantic after verifying the model manifest and detecting optional packages. The MiniLM revision is 1110a243fdf4706b3f48f1d95db1a4f5529b4d41. The setup downloads only model configuration, tokenizer files and safetensors. Keep data/minilm dedicated to that copy. No optional software is installed at launch. Check Settings and search hit channels. A missing snapshot, a busy encoder or more than 3,000 symbols may leave only lexical, graph and history results. If the checksum fails, preserve the suspect directory separately and install into an empty destination.
+
+For live CPU checks run `HF_HUB_OFFLINE=1 .venv-semantic/bin/pytest backend/tests/check_semantic.py`. Source policy 3 requires re-indexing older repositories even on an up-to-date database. To repair a digest mismatch use **Import repository** with the same source. The current snapshot is rebuilt from the approved path.
+
+## Isolated sandbox preview
+
+For an explicitly authorized session launch `CD_SANDBOX_ENABLED=true ./scripts/preview.sh`. Never start a second worker against this storage. For each operation select it in Sandbox and run the displayed terminal command. Preview approvals need the same data directory and opt-in environment. For example, to authorize only bisection use the following command.
+
+```bash
+CD_DATA=data/completion-demo CD_SANDBOX_ENABLED=true .venv/bin/python -m backend.app.sandbox.approval --bisect
+```
+
+Use no flag for a baseline, `--compare` for the correction or `--counterfactual` for the fractional input. The code expires after 120 seconds. Enter it only in the local form and check the operation description before consenting. A new code replaces any older one. If cleanup fails, inspect the rootless daemon and the journal as described in [sandbox security](sandbox-security.md). Restart without opt-in to disable execution.

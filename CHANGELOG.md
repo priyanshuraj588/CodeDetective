@@ -4,7 +4,9 @@
 
 - Add source browsing, neighborhood graphs, impact classes, revision comparisons, static alternatives, replay comparison and Markdown downloads.
 - Add conditional vector persistence, history ranking and repository indexes. See [migration instructions](docs/setup.md#upgrade-and-troubleshooting).
-- Isolate ingestion parsers, check storage and journal restricted demo runs. The optional pinned comparison and crash recovery have mock coverage only.
+- Isolate ingestion parsers, check storage and journal restricted demo runs. Live checks covered the comparison, fractional input, fixture bisection, timeout and reconciliation of an unstarted container.
+- Add CPU semantic setup, model content invalidation, retrieval mode selection, call-name ranking and a reproducible public defect benchmark.
+- Require re-indexing under source policy 3. Verify snapshot digests on reads and fall back to job polling after interrupted progress streams.
 
 ## 0.2.0 — Security hardening and restricted test sandbox (restricted pre-release)
 

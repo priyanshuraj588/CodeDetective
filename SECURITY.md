@@ -16,7 +16,7 @@ Follow the [backup and re-index procedure](docs/releases/v0.2.0.md#upgrade-from-
 
 ## Execution boundary
 
-The v0.2.0 restricted pre-release adds an optional, disabled-by-default [restricted demo](docs/sandbox-security.md). Only the hash-pinned first-party pricing baseline and, under separate comparison consent, its pinned correction may run. Imported projects and AI-generated patches remain ineligible. A source citation or a valid diff cannot prove a fix.
+The v0.2.0 restricted pre-release adds an optional, disabled-by-default [restricted demo](docs/sandbox-security.md). The fixed pricing operations can run only two pinned first-party implementations. Approval covers a baseline, a correction comparison, a fractional input comparison or at most four probes of a synthetic Git history. Each requires its own code. Imported projects and AI-generated patches remain ineligible. A source citation or a valid diff cannot prove a fix.
 
 The Docker group can give root-equivalent access to the host. Do not add the application account to it. The demo requires [rootless Docker](https://docs.docker.com/engine/security/rootless/) with a local user socket, cgroup v2 and seccomp. Protect that socket as carefully as your user account. The container shares the host kernel and is unsuitable for running arbitrary untrusted code.
 
@@ -25,3 +25,7 @@ Use a single worker. Approval consumption and execution use separate nonblocking
 ## Reporting
 
 Report issues privately to the maintainer. Use GitHub private vulnerability reporting if available. Otherwise request a private contact channel without disclosing exploit details publicly. Include the affected revision, observed impact and a minimal synthetic reproduction. Never submit private repositories, tokens, one-time codes or unredacted logs.
+
+## Current data policy
+
+Source policy 3 masks literal values inside credential dictionaries. Older indexes require re-indexing. Reads check file digests and re-indexing can repair inconsistent bodies. Digests cannot authenticate a database against someone able to replace both data and digest. The application trusts the developer account and local model directory. Keep both private. The optional installer checks the model manifest, selects safetensors and keeps model loading offline. Python package versions are pinned but a full artifact hash lock remains open. Dependency audits cover public Python advisories only.

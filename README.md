@@ -2,11 +2,13 @@
 
 **Investigate. Trace. Verify.**
 
-CodeDetective is a local-first investigation tool for Python repositories. Start with a symptom, find the definitions and callers involved, and inspect the source behind each lead. This **development pre-release** targets v1.0.0. The published baseline is v0.2.0. Local analysis works offline. Optional local inference adds a hypothesis and can propose a diff for review.
+CodeDetective is a local-first investigation tool for Python repositories. Start with a symptom, find the definitions and callers involved, and inspect the source behind each lead. This **local release candidate** targets v1.0.0. The published baseline is v0.2.0. Local analysis works offline. Optional local inference adds a hypothesis and can propose a diff for review.
 
 ![Local pricing investigation dashboard](docs/screenshots/overview.png)
 
 [Source explorer](docs/screenshots/explorer.png) · [Dependency graph](docs/screenshots/graph.png) · [Impact](docs/screenshots/impact.png) · [Git comparison](docs/screenshots/history.png) · [Replay](docs/screenshots/replay.png)
+
+[Live semantic search](docs/screenshots/semantic.png) · [Qwen review](docs/screenshots/live-review.png) · [Mobile](docs/screenshots/mobile.png) · [Docker comparison](docs/screenshots/compare.png) · [Counterfactual](docs/screenshots/counterfactual.png) · [Bisection](docs/screenshots/bisect.png)
 
 ## Why use it?
 
@@ -30,6 +32,8 @@ sudo apt install git python3 python3-venv ca-certificates curl
 ```
 
 Open [localhost on port 8000](http://127.0.0.1:8000). Setup installs the pinned Python dependencies in `.venv` and applies database migrations. Initial installation needs network access. The browser libraries are included. Core analysis requires no Docker, Node.js, API keys or model downloads.
+
+For the isolated pricing preview, use `./scripts/preview.sh` and open [port 8010](http://127.0.0.1:8010). This keeps data in `data/completion-demo`. To add the optional CPU stack, read the [installation guide](docs/setup.md#cpu-semantic-preview) first. Source policy 3 requires a new scan for older indexes.
 
 Keep the service on loopback. Ordinary analysis endpoints have no user authentication. The demo requires a separate, one-time approval. Review [security and data handling](SECURITY.md) before indexing sensitive code.
 
@@ -70,11 +74,11 @@ The default model is `qwen2.5-coder:1.5b`. Set `CD_MODEL` in `.env` to select an
 
 ## Restricted pricing demo
 
-**Disabled by default.** The Sandbox view reports rootless Docker availability, the approved image and resource limits. An explicit checkbox and a short-lived code from the local terminal authorize either one baseline check or a comparison with one fixed, hash-pinned correction. The comparison uses a second disposable container only after a reproduced failure and confirmed cleanup. Imported projects and model output cannot run.
+**Disabled by default.** The Sandbox view reports rootless Docker availability, the approved image and resource limits. An explicit checkbox and a short-lived code from the local terminal authorize one selected pricing operation. Choose a baseline check, pinned correction, fractional input trial or bisection of a separate five-commit fixture. The comparison uses a second disposable container only after a reproduced failure and confirmed cleanup. Imported projects and model output cannot run.
 
 The demo should report a failed assertion with actual 190 and expected 180. Inspect the output, exit code, elapsed time and cleanup status in execution history. Docker shares the kernel. Keep the feature disabled unless you intend to use it on a trusted machine.
 
-Read the [setup instructions](docs/setup.md#restricted-pricing-demo), [threat model](docs/sandbox-security.md) and [local review](docs/reviews/v0.2.0.md) before enabling execution.
+Read the [setup instructions](docs/setup.md#restricted-pricing-demo), [threat model](docs/sandbox-security.md) and [local review](docs/reviews/completion.md) before enabling execution.
 
 ## Investigation features
 
@@ -124,12 +128,12 @@ python -m pytest backend/tests
 ./scripts/test.sh
 ```
 
-The local branch passed **93 backend tests at 91.18% statement coverage** plus two optional Chrome tests. Ruff, Bandit at medium severity and above, pip check and both pinned dependency audits passed. One live Qwen investigation completed in 15.8 seconds. Docker comparison and encoder integration used test doubles. See the [verification record and outstanding issues](docs/reviews/completion.md).
+The final core run passed **122 tests at 95.42% statement coverage**. Two separate Chrome checks and two live CPU retrieval tests passed. A local Qwen investigation completed in 20.95 seconds. The approved rootless Docker comparison reproduced 190 and observed 180 after the correction. The fractional input yielded 199.9. Four probes identified the first failing fixture revision.
 
-On this CPU, 100 generated files indexed in 7.50 s. Median search was 2.18 ms with loaded context. Recall@5 and MRR@5 were both 1.00 on 100 exact-name queries. These are synthetic lookup results. [Benchmark conditions and reproduction](docs/benchmarks.md).
+On seven queries covering three upstream fixes in Requests and Flask, hybrid retrieval achieved 0.643 Recall@5, 0.643 MRR@5 and 4/7 top-one hits. Both ambiguous Requests queries missed the top five. [Benchmark methods and limitations](docs/benchmarks.md) · [Acceptance checklist](docs/reviews/completion.md).
 
 ## Limits and roadmap
 
-Static graphs can miss dynamic dispatch. The history window covers up to 30 commits. Model claims remain hypotheses. GitHub import and issue retrieval lack end-to-end verification in this review. The demo comparison needs live validation. General patch execution, experimental counterfactual runs, automated bisection and live embedding and FAISS validation remain open. See the [roadmap](ROADMAP.md) and [contributing guide](CONTRIBUTING.md).
+Python dispatch can hide dependencies. The history window covers up to 30 commits. Model claims remain hypotheses. GitHub import and issue retrieval lack live end-to-end verification in this review. Execution is restricted to pinned pricing examples. The host has soft clone budgets and no hard SQLite quota. Read the [roadmap](ROADMAP.md) and [contributing guide](CONTRIBUTING.md).
 
 CodeDetective is available under the [MIT License](LICENSE). Vendored dependencies retain their own licenses.
