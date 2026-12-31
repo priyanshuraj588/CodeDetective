@@ -1,5 +1,5 @@
 import json
-import subprocess
+import os
 import sys
 from hashlib import sha256
 from pathlib import Path
@@ -9,9 +9,11 @@ from sqlalchemy import text
 from ..analysis.ast_parser import parse
 from ..analysis.coverage_map import coverage_links
 from ..analysis.dependency_graph import resolve
+from ..core.process import bounded
 from ..database.connection import Commit, Dependency, File, Repository, Revision, Session, Symbol
 from .file_scanner import scan
 from .git_loader import git, history, location
+from .source_security import MARKER, POLICY_VERSION
 
 
 def digest(body):
@@ -20,7 +22,7 @@ def digest(body):
 
 def analyze(path, body):
     parsed = parse(path, body)
-    result = subprocess.run(
+    code, output = bounded(
         [
             str(Path(sys.executable).with_name("ruff")),
             "check",
@@ -28,32 +30,31 @@ def analyze(path, body):
             "--isolated",
             "--output-format=json",
             "--stdin-filename",
-            path,
+            "./" + path,
             "-",
         ],
-        check=False,
-        input=body,
-        text=True,
-        capture_output=True,
+        stdin=body.encode(),
+        env={"PATH": os.defpath, "HOME": "/nonexistent"},
         timeout=5,
     )
-    if result.returncode > 1:
-        result.check_returncode()
+    if code not in (0, 1):
+        raise ValueError("Static analysis failed")
     parsed["lint"] = [
         {"line": x["location"]["row"], "code": x["code"], "message": x["message"]}
-        for x in json.loads(result.stdout)[:30]
+        for x in json.loads(output)[:30]
     ]
     return parsed
 
 
 def index(source, progress):
     progress("Opening repository")
-    path, remote = location(source, True)
+    path, remote = location(source, True, getattr(progress, "checkpoint", None))
     committed = remote or ((path / ".git").is_dir() and not (path / ".git").is_symlink())
     head = (
         git(path, "rev-parse", "--verify", "HEAD^{commit}").decode().strip() if committed else None
     )
-    files = scan(path, committed, head, progress)
+    diagnostics = []
+    files = scan(path, committed, head, progress, diagnostics)
     hashes = {k: digest(v) for k, v in files.items()}
     head_id = head or "snapshot-" + digest(json.dumps(hashes, sort_keys=True))
     commits = history(path, head)
@@ -69,6 +70,11 @@ def index(source, progress):
                 if name in old and old[name].digest == hashes[name]
                 else analyze(name, body)
             )
+            parsed[name]["redacted_lines"] = [
+                j for j, line in enumerate(body.splitlines(), 1) if MARKER in line
+            ]
+        if sum(len(v["nodes"]) + len(v["refs"]) for v in parsed.values()) > 100_000:
+            raise ValueError("Graph limit exceeded")
         nodes, edges = resolve(parsed.values())
         coverage = coverage_links(source, head_id, files)
         nodes = {
@@ -98,6 +104,8 @@ def index(source, progress):
         repo.head = head_id
         repo.meta = {
             "language": "Python",
+            "source_policy": POLICY_VERSION,
+            "scan_diagnostics": diagnostics,
             "files": len(files),
             "symbols": len(nodes),
             "edges": len(edges),

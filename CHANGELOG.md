@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.0 — Security hardening and restricted test sandbox (restricted pre-release)
+
+- Added a disabled-by-default, rootless Docker pricing check for a single verified demo source file. Added per-run local authorization, resource checks, cleanup and execution history.
+- Restricted Git operations and URLs, hardened descriptor-relative file reads and bounded subprocess output, HTTP responses and job admission.
+- Added pattern-based secret redaction, stricter browser and request checks, and model-output isolation tests.
+- Added a sandbox dashboard with explicit approval, progress, cancellation, escaped output and failure states. No imported project or patch execution is supported.
+- Fixed B1 by masking credential literals before indexing and preserving ordinary Python lookups, dependency edges and source lines. Filtering decisions appear in Overview.
+- Fixed B2 by separating original and displayed verification. Replay and export identify redacted excerpts and hash their displayed text.
+- All 86 tests passed on the approved revision. Local coverage was 90.67%, branch CI 90.93% and PR CI 90.80%. The floor remains 82%.
+- [Back up and re-index existing repositories](docs/releases/v0.2.0.md#upgrade-from-v010). Previously stored sensitive data is not automatically securely erased.
+
 ## 0.1.0 — Core Investigation Engine (pre-release)
 
 ### Added

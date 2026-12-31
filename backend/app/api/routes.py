@@ -10,14 +10,17 @@ from sqlalchemy import text
 
 from ..agents.workflow import run
 from ..analysis.dependency_graph import impact
-from ..analysis.git_analyzer import changed_symbols
+from ..analysis.git_analyzer import safe_history
 from ..core.config import settings
+from ..core.security import redact
 from ..database.connection import Commit, File, Investigation, Job, Repository, Session, session
-from ..ingestion.git_loader import git, location
+from ..evidence.integrity import project_report
+from ..ingestion.git_loader import location
 from ..ingestion.indexer import index
+from ..ingestion.source_security import POLICY_VERSION
 from ..llm.ollama_client import available
 from ..retrieval.hybrid_search import context, search
-from ..services.job_manager import pending, submit
+from ..services.job_manager import pending, request_cancel, submit
 
 router = APIRouter(prefix="/api")
 DB = Depends(session)
@@ -38,7 +41,7 @@ def health(db=DB):
         "model": settings.model,
         "available": available(),
         "approved": list(map(str, settings.approved)),
-        "sandbox": False,
+        "sandbox": settings.sandbox_enabled,
     }
 
 
@@ -47,7 +50,7 @@ def repositories(db=DB):
     return db.query(Repository).all()
 
 
-class Source(BaseModel):
+class Source(BaseModel, extra="forbid", strict=True):
     source: str = Field(min_length=1, max_length=300)
 
 
@@ -74,7 +77,9 @@ def remove(rid: int, db=DB):
 
 @router.get("/repositories/{rid}/graph")
 def graph(rid: int, db=DB):
-    get(db, Repository, rid)
+    repo = get(db, Repository, rid)
+    if repo.meta.get("source_policy") != POLICY_VERSION:
+        return {"nodes": [], "edges": [], "commits": [], "issues": [], "reindex_required": True}
     nodes, edges, files, commits = context(db, rid)
     return {
         "nodes": list(nodes.values()),
@@ -107,26 +112,12 @@ def history(rid: int, path: str, revision: str = "", db=DB):
     commits = [c.info for c in db.query(Commit).filter_by(repo=rid) if path in c.info["files"]]
     if revision and revision not in [c["hash"] for c in commits]:
         raise ValueError("Unknown commit")
-    diff = git(
-        root,
-        "show",
-        "--no-ext-diff",
-        "--no-textconv",
-        "--format=",
-        revision or repo.head,
-        "--",
-        path,
-    )
-    blame = git(root, "blame", "--no-textconv", "-s", repo.head, "--", path)
-    return {
-        "commits": commits,
-        "changed_symbols": changed_symbols(root, revision or repo.head, path),
-        "diff": diff[:50000].decode(errors="replace"),
-        "blame": blame[:50000].decode(errors="replace"),
-    }
+    if repo.meta.get("source_policy") != POLICY_VERSION:
+        raise HTTPException(409, "Re-index required")
+    return {"commits": commits, **safe_history(root, revision or repo.head, repo.head, path)}
 
 
-class Report(BaseModel):
+class Report(BaseModel, extra="forbid", strict=True):
     issue: str = Field(min_length=2, max_length=12000)
     ai: bool = False
 
@@ -140,7 +131,7 @@ def investigate(rid: int, data: Report, db=DB):
 @router.get("/repositories/{rid}/replay")
 def list_reports(rid: int, db=DB):
     return [
-        {"id": r.id, "issue": r.report["issue"][:100], "status": r.report["status"]}
+        {"id": r.id, "issue": redact(r.report["issue"])[:100], "status": redact(r.report["status"])}
         for r in db.query(Investigation).filter_by(repo=rid).order_by(Investigation.id.desc())
     ]
 
@@ -148,7 +139,7 @@ def list_reports(rid: int, db=DB):
 @router.get("/reports/{key}")
 def report(key: int, download: bool = False, db=DB):
     return JSONResponse(
-        get(db, Investigation, key).report,
+        project_report(get(db, Investigation, key).report),
         headers={"Content-Disposition": f'attachment; filename="investigation-{key}.json"'}
         if download
         else {},
@@ -162,9 +153,7 @@ def job(jid: int, db=DB):
 
 @router.delete("/jobs/{jid}")
 def cancel(jid: int):
-    if jid in pending:
-        pending[jid].set()
-    return {"requested": jid in pending}
+    return {"requested": request_cancel(jid)}
 
 
 @router.get("/jobs/{jid}/events")

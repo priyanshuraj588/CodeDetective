@@ -1,4 +1,5 @@
 from ..ingestion.indexer import digest
+from ..ingestion.source_security import POLICY_VERSION
 
 
 def verify(item, repo, nodes, files):
@@ -46,11 +47,15 @@ def evidence(repo, ctx, hits):
             "end_line": end,
             "symbol_id": hit["id"],
             "source_excerpt": quote,
+            "source_policy": POLICY_VERSION,
             "content_hash": digest(quote),
             "evidence_type": "source",
             "channels": hit["channels"],
         }
         if verify(item, repo, nodes, files):
+            item["redacted"] = any(
+                start <= line <= end for line in files[hit["path"]].parsed.get("redacted_lines", [])
+            )
             item["verification_status"] = "verified source"
             records.append(item)
             remaining -= len(quote)

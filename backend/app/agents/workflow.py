@@ -6,7 +6,9 @@ from langgraph.graph import END, START, StateGraph
 
 from ..analysis.dependency_graph import impact
 from ..core.config import settings
+from ..core.security import redact
 from ..database.connection import Hypothesis, Investigation, Repository, Session
+from ..evidence.integrity import project_report
 from ..evidence.validator import evidence
 from ..llm.ollama_client import available, generate, review
 from ..retrieval.hybrid_search import context, search
@@ -26,6 +28,7 @@ class State(TypedDict, total=False):
 
 
 def run(rid, issue, ai, progress):
+    issue = redact(issue)
     actions = []
 
     def step(name):
@@ -110,6 +113,7 @@ def run(rid, issue, ai, progress):
                         mode = "local AI"
                     except (
                         ValueError,
+                        TypeError,
                         httpx.HTTPError,
                         KeyError,
                         SyntaxError,
@@ -163,9 +167,10 @@ def run(rid, issue, ai, progress):
                 "Verify any proposed change in isolation.",
             ],
         )
+        report = project_report(report, fresh=True)
         record = Investigation(repo=rid, report=report)
         db.add(record)
         db.flush()
-        db.add_all(Hypothesis(investigation=record.id, finding=h) for h in state["findings"])
+        db.add_all(Hypothesis(investigation=record.id, finding=h) for h in report["findings"])
         db.commit()
         return {"investigation": record.id}

@@ -7,4 +7,4 @@ git --version
 .venv/bin/pip check
 .venv/bin/alembic current
 curl --max-time 2 -fsS http://127.0.0.1:11434/api/tags || echo "Ollama unavailable, deterministic mode ready"
-command -v docker || echo "Docker unavailable"
+.venv/bin/python -c 'from backend.app.sandbox.executor import status; s=status(); print("Rootless Docker",s.get("version","unavailable"),"·",s["reason"])'

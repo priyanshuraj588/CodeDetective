@@ -1,16 +1,23 @@
 import logging
 import time
 from concurrent.futures import ThreadPoolExecutor
-from threading import Event
+from threading import Event, Lock
 
 from ..database.connection import Job, Session
+from ..ingestion.file_scanner import NoEligibleFiles
 
 pool = ThreadPoolExecutor(max_workers=1)
 pending = {}
+lock = Lock()
 
 
 def submit(kind, fn, *args):
-    if len(pending) >= 8:
+    with lock:
+        return _submit(kind, fn, *args)
+
+
+def _submit(kind, fn, *args):
+    if len(pending) >= 8 or (kind == "sandbox" and pending):
         raise ValueError("Queue full")
     with Session.begin() as db:
         job = Job(kind=kind, status="queued", result={})
@@ -28,16 +35,34 @@ def submit(kind, fn, *args):
     def work():
         deadline = time.monotonic() + 180
 
-        def progress(message):
+        def checkpoint():
             if cancel.is_set():
                 raise InterruptedError()
             if time.monotonic() > deadline:
                 raise TimeoutError()
+
+        def progress(message):
+            checkpoint()
             save("running", {"message": message})
 
+        progress.checkpoint = checkpoint
         try:
             progress("Starting")
-            save("done", fn(*args, progress))
+            result = fn(*args, progress)
+            state = "done"
+            if kind == "sandbox":
+                state = {
+                    "error": "failed",
+                    "timeout": "timeout",
+                    "cancelled": "cancelled",
+                    "output_limit": "output_limit",
+                }.get(result["outcome"], "done")
+            save(state, result)
+        except NoEligibleFiles as exc:
+            save(
+                "failed",
+                {"message": "No eligible Python files", "scan_diagnostics": exc.diagnostics},
+            )
         except InterruptedError:
             save("cancelled", {})
         except TimeoutError:
@@ -46,14 +71,19 @@ def submit(kind, fn, *args):
             logging.getLogger(__name__).error("Job %d failed (%s)", jid, type(exc).__name__)
             save(
                 "failed",
-                {
-                    "message": str(exc)[:160]
-                    if type(exc) is ValueError
-                    else "Operation failed. Check source, limits and connectivity."
-                },
+                {"message": "Operation failed. Check source, limits and connectivity."},
             )
         finally:
-            pending.pop(jid, None)
+            with lock:
+                pending.pop(jid, None)
 
     pool.submit(work)
     return {"job": jid}
+
+
+def request_cancel(jid):
+    with lock:
+        event = pending.get(jid)
+        if event:
+            event.set()
+        return event is not None

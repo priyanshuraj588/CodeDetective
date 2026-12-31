@@ -6,7 +6,9 @@ from pathlib import Path
 from pathspec import GitIgnoreSpec
 
 from ..core.config import settings
+from ..core.security import approved_directory, redact, valid_path
 from .git_loader import git
+from .source_security import sanitize_source
 
 SKIP = {
     ".git",
@@ -25,13 +27,14 @@ SKIP = {
     "migrations",
 }
 SECRET = re.compile(
-    r"credential|secret|private[_-]?key|password|\.env|token\.py|_pb2\.py", re.IGNORECASE
+    r"^(?:credentials?|secrets?|private[_-]?key|passwords?)(?:\.py)?$|\.env|_pb2\.py$",
+    re.IGNORECASE,
 )
 
 
 def safe(name):
     return not (
-        name.startswith(".")
+        name.startswith((".", "-"))
         and name != ".gitignore"
         or name.lower() in SKIP
         or SECRET.search(name)
@@ -40,7 +43,23 @@ def safe(name):
     )
 
 
-def scan(root, remote, head, check):
+class NoEligibleFiles(ValueError):
+    def __init__(self, diagnostics):
+        super().__init__("No eligible Python files")
+        self.diagnostics = diagnostics
+
+
+def scan(root, remote, head, check, diagnostics=None):
+    if diagnostics is None:
+        diagnostics = []
+
+    def note(path, reason, action="excluded"):
+        if path.suffix == ".py":
+            name = str(path)
+            if not valid_path(name) or redact(name) != name:
+                name = "[withheld]"
+            diagnostics.append({"path": name, "action": action, "reason": reason})
+
     limits = settings
     total = count = 0
     rules = {}
@@ -53,25 +72,42 @@ def scan(root, remote, head, check):
                     continue
                 meta, name = row.split(b"\t", 1)
                 mode, _, oid, size = meta.split()
-                if mode in (b"100644", b"100755"):
-                    yield Path(name.decode()), int(size), oid.decode()
+                path = Path(name.decode(errors="replace"))
+                if (
+                    mode in (b"100644", b"100755")
+                    and valid_path(str(path))
+                    and path.as_posix().encode() == name
+                ):
+                    yield path, int(size), oid.decode(), None
+                else:
+                    note(path, "linked or unsafe path")
         else:
-            for folder, dirs, names in os.walk(root, followlinks=False):
-                dirs[:] = [
-                    d for d in dirs if safe(d) and not (Path(folder) / d / "pyvenv.cfg").exists()
-                ]
+            root_dir = approved_directory(root)
+            for folder, dirs, names, fd in os.fwalk(root_dir, follow_symlinks=False):
+                dirs[:] = [d for d in dirs if safe(d)] if "pyvenv.cfg" not in names else []
+                if "pyvenv.cfg" in names:
+                    continue
                 for name in sorted(names):
                     path = Path(folder) / name
-                    info = path.lstat()
+                    info = os.stat(name, dir_fd=fd, follow_symlinks=False)
                     if stat.S_ISREG(info.st_mode) and info.st_nlink == 1:
-                        yield path.relative_to(root), info.st_size, None
+                        yield path.relative_to(root_dir), info.st_size, None, fd
+                    else:
+                        note(path.relative_to(root_dir), "linked or special file")
 
-    for path, size, oid in entries():
+    for i, (path, size, oid, fd) in enumerate(entries()):
+        if i > limits.max_files * 20:
+            raise ValueError("Too many entries")
+        if not valid_path(str(path)) or redact(str(path)) != str(path):
+            note(path, "unsafe path")
+            continue
         if not all(map(safe, path.parts)) or size > limits.max_file:
+            note(path, "size limit" if size > limits.max_file else "path policy")
             continue
         if path.name != ".gitignore" and path.suffix != ".py":
             continue
         if any(p in rules and rules[p].match_file(str(path.relative_to(p))) for p in path.parents):
+            note(path, "ignored")
             continue
         total += size
         count += 1
@@ -82,23 +118,38 @@ def scan(root, remote, head, check):
         if oid:
             raw = git(root, "cat-file", "blob", oid)
         else:
-            file = root / path
-            if file.resolve() != file:
-                continue
-            with os.fdopen(os.open(file, os.O_RDONLY | os.O_NOFOLLOW), "rb") as stream:
+            with os.fdopen(
+                os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=fd), "rb"
+            ) as stream:
+                opened = os.fstat(stream.fileno())
+                if (
+                    not stat.S_ISREG(opened.st_mode)
+                    or opened.st_nlink != 1
+                    or opened.st_size != size
+                ):
+                    note(path, "changed during scan")
+                    continue
                 raw = stream.read(limits.max_file + 1)
         if b"\0" in raw or len(raw) > limits.max_file:
+            note(path, "binary or oversized")
             continue
         try:
-            body = raw.decode("utf8")
+            body = raw.decode("utf8").replace("\r\n", "\n").replace("\r", "\n")
         except UnicodeDecodeError:
+            note(path, "unsupported encoding")
             continue
         if path.name == ".gitignore":
             rules[path.parent] = GitIgnoreSpec.from_lines(body.splitlines())
-        elif body.strip() and not re.search(
-            r"-----BEGIN .*PRIVATE KEY-----|(?i:password|api_key|access_token)\s*=\s*['\"]", body
-        ):
-            files[str(path)] = body
+        elif not body.strip():
+            note(path, "empty source")
+        else:
+            clean = sanitize_source(body, exclude_isolated=True)
+            if clean is None:
+                note(path, "isolated credential or unsafe source")
+                continue
+            if clean != body:
+                note(path, "sensitive literals or comments", "redacted")
+            files[str(path)] = clean
     if not files:
-        raise ValueError("No eligible Python files")
+        raise NoEligibleFiles(diagnostics)
     return files

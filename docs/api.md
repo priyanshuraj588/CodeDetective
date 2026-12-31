@@ -19,3 +19,32 @@ The machine-readable contract lives at /openapi.json. Use the same origin, JSON 
 | GET /reports/{id}?download=true | Export JSON |
 
 Queued requests return HTTP 202 with a job ID. Read the final result for the repository or investigation ID.
+
+## Sandbox operations
+
+| Request | Purpose |
+| --- | --- |
+| GET /sandbox/status | Enabled, rootless daemon and readiness state, pinned image, source digest and limits |
+| GET /sandbox/runs | Latest 25 sandbox jobs with progress or recorded results |
+| POST /sandbox/runs | Queue the fixed operation with explicit consent and one-time local approval |
+
+All POST bodies must use application/json with Content-Length up to 65,536 bytes. Sandbox submission requires a matching Origin, X-CodeDetective set to 1 and exactly three fields. Use operation `pricing-regression`, approved boolean true and code from the [terminal approval workflow](setup.md#restricted-pricing-demo). Extra fields are rejected. A busy worker returns 409. Generate a fresh code after a rejected or interrupted attempt.
+
+Use the standard jobs endpoints to monitor or cancel. A job with status done and outcome failed means the regression ran and the assertion failed. Infrastructure errors, cancellation, timeout and output_limit have separate statuses. Inspect cleanup independently. Health reports the opt-in setting. The sandbox status endpoint is authoritative for readiness.
+
+## Source and evidence integrity
+
+Repository metadata includes `source_policy` and `scan_diagnostics` with a path or placeholder, action and reason. A graph with `reindex_required` needs a new scan. Re-indexing replaces the active index without changing saved reports.
+
+`GET /reports/{id}` and its download variant return the same evidence records. Integrity version 1 uses the following fields.
+
+| Fields | Meaning |
+| --- | --- |
+| `repository_id`, `commit_hash`, `file_path`, `symbol_id`, `start_line`, `end_line` | Repository and Git revision or folder snapshot, with inclusive source coordinates |
+| `snapshot_verification_status` | Whether the quoted lines were checked against the indexed snapshot |
+| `original_verification_status` | `verified` for an original excerpt checked during investigation, `recorded` for consistent historical verification metadata, `unavailable` for already masked input, `unverified` for insufficient evidence or `failed` for a failed check |
+| `redacted`, `displayed_verification_status`, `verification_status` | Altered citations are marked redacted. Only an unchanged verified citation receives the compatibility label `verified source` |
+| `displayed_content_hash`, `content_hash` | SHA-256 of the exact UTF-8 `source_excerpt` string after JSON decoding |
+| `original_content_hash` | Present as a digest only for an unchanged, verified or historically recorded excerpt. Otherwise null |
+
+These checks establish consistency with stored evidence. They cannot authenticate a modified database or prove the diagnosis.

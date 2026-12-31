@@ -1,0 +1,196 @@
+import ast
+import json
+import os
+import time
+from unittest.mock import Mock
+
+import pytest
+
+from backend.app.core.config import settings
+from backend.app.sandbox import approval, executor, policy
+
+INFO = {
+    "SecurityOptions": ["name=rootless", "name=seccomp,profile=builtin"],
+    "CgroupDriver": "systemd",
+    "CgroupVersion": "2",
+    "CpuCfsQuota": True,
+    "CpuCfsPeriod": True,
+    "PidsLimit": True,
+    "MemoryLimit": True,
+    "SwapLimit": True,
+    "ServerVersion": "mock",
+}
+
+
+@pytest.fixture
+def sandbox(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "data", tmp_path)
+    monkeypatch.setattr(settings, "sandbox_enabled", True)
+
+    def engine(args, **kw):
+        match args[0]:
+            case "info":
+                return 0, json.dumps(INFO).encode()
+            case "image":
+                return 0, json.dumps([policy.IMAGE]).encode()
+            case "create":
+                return 0, b"id"
+            case "start":
+                return 1, b"Policy verified: mock\ntoken=fake-value\nFAIL: pricing regression"
+            case "rm":
+                return 0, b"id"
+        raise AssertionError(args)
+
+    fake = Mock(side_effect=engine)
+    monkeypatch.setattr(executor, "docker", fake)
+    return fake
+
+
+def test_plan():
+    name, args = policy.plan()
+    assert policy.plan()[0] != name
+    assert {
+        "--network=none",
+        "--ipc=none",
+        "--cap-drop=ALL",
+        "--read-only",
+        "--user=65532:65532",
+        "--security-opt=no-new-privileges",
+        "--memory=128m",
+        "--memory-swap=128m",
+        "--cpus=0.5",
+        "--pids-limit=32",
+        "--pull=never",
+        "--rm",
+        "--log-driver=none",
+        "--cgroupns=private",
+        "--tmpfs=/work:rw,noexec,nosuid,nodev,size=8m,mode=1777",
+    } <= set(args)
+    assert policy.IMAGE in args and "@sha256:" in policy.IMAGE
+    assert not any(
+        x.startswith(("--privileged", "--volume", "--mount", "--pid", "-v"))
+        for x in args
+        if not x.startswith("--pids-limit")
+    )
+    assert args[-5:] == ["/usr/local/bin/python", "-I", "-B", "-u", "-"]
+    # Parse the exact stdin bytes without executing the demo on the test host.
+    ast.parse(policy.payload())
+
+
+def test_disabled(monkeypatch):
+    monkeypatch.setattr(executor, "docker", Mock(return_value=(0, json.dumps(INFO))))
+    assert not executor.status()["ready"]
+    with pytest.raises(PermissionError):
+        approval.issue()
+    with pytest.raises(PermissionError):
+        executor.authorize("unknown")
+
+
+def test_unavailable_and_environment(monkeypatch):
+    fake = Mock(side_effect=FileNotFoundError)
+    monkeypatch.setattr(executor, "bounded", fake)
+    assert executor.status()["docker"] is False
+    assert set(fake.call_args.kwargs["env"]) == {"PATH", "HOME"}
+    assert fake.call_args.args[0][2] == f"unix:///run/user/{os.getuid()}/docker.sock"
+
+
+@pytest.mark.parametrize(
+    "override",
+    [
+        {"CgroupVersion": "1"},
+        {"PidsLimit": False},
+        {"CpuCfsQuota": False},
+        {"MemoryLimit": False},
+        {"SecurityOptions": ["name=rootless"]},
+        {"CgroupDriver": "none"},
+    ],
+)
+def test_require_controls(sandbox, override):
+    sandbox.side_effect = [(0, json.dumps(INFO | override))]
+    assert not executor.status()["ready"]
+    assert sandbox.call_count == 1
+
+
+def test_integrity(sandbox, tmp_path, monkeypatch):
+    sandbox.side_effect = [(0, json.dumps(INFO)), (0, b'["python:latest"]')]
+    assert not executor.status()["ready"]
+    copy = tmp_path / "pricing.py"
+    copy.write_text("modified")
+    monkeypatch.setattr(policy, "SOURCE", copy)
+    with pytest.raises(ValueError, match="hash"):
+        policy.payload()
+    monkeypatch.setattr(policy, "SOURCE", tmp_path / "absent")
+    with pytest.raises(ValueError, match="location"):
+        policy.payload()
+
+
+def test_token_expiry(sandbox, tmp_path):
+    first = approval.issue()
+    second = approval.issue()
+    assert not approval.consume(first)
+    path = tmp_path / ".approvals/current"
+    assert second not in path.read_text()
+    stamp = time.time() - approval.TTL - 1
+    os.utime(path, (stamp, stamp))
+    assert not approval.consume(second)
+
+
+def test_execution(sandbox):
+    code = approval.issue()
+    task = executor.authorize(code)
+    with pytest.raises(PermissionError):
+        executor.authorize(code)
+    result = task(Mock())
+    with pytest.raises(PermissionError):
+        task(Mock())
+    assert result["outcome"] == "failed" and result["exit_code"] == 1
+    assert "fake-value" not in result["output"]
+    assert result["cleanup"] == "confirmed"
+    start = sandbox.call_args_list[-2]
+    assert start.kwargs["stdin"] == policy.payload()
+    assert start.kwargs["timeout"] == 15 and start.kwargs["limit"] == 16384
+    assert sandbox.call_args.args[0] == ["rm", "--force", start.args[0][-1]]
+
+
+@pytest.mark.parametrize(
+    ("error", "outcome"),
+    [
+        (InterruptedError(), "cancelled"),
+        (TimeoutError(), "timeout"),
+        (OverflowError(), "output_limit"),
+        (OSError(), "error"),
+    ],
+)
+def test_stop_and_cleanup(sandbox, error, outcome):
+    sandbox.side_effect = [
+        (0, json.dumps(INFO)),
+        (0, json.dumps([policy.IMAGE])),
+        (0, b"id"),
+        error,
+        (1, b""),
+        (0, b""),
+    ]
+    result = executor.authorize(approval.issue())(Mock())
+    assert result["outcome"] == outcome
+    assert result["cleanup"] == "confirmed"
+    assert result["truncated"] == (outcome == "output_limit")
+    assert [c.args[0][0] for c in sandbox.call_args_list[-2:]] == ["rm", "ps"]
+
+
+def test_create_error_and_failed_cleanup(sandbox):
+    sandbox.side_effect = [
+        (0, json.dumps(INFO)),
+        (0, json.dumps([policy.IMAGE])),
+        (1, b"bad"),
+        TimeoutError(),
+    ]
+    result = executor.authorize(approval.issue())(Mock())
+    assert result["cleanup"] == "unconfirmed" and result["outcome"] == "error"
+    assert result["container"].startswith("codedetective-")
+
+
+def test_worker_rechecks_status(sandbox):
+    task = executor.authorize(approval.issue())
+    sandbox.side_effect = FileNotFoundError
+    assert task(Mock())["cleanup"] == "not needed"
+    assert sandbox.call_count == 1

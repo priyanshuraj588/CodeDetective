@@ -18,7 +18,8 @@ const pages = {
     "Static analysis": "list-checks",
     "Replay": "history",
     "Repositories": "folder-git-2",
-    "Contribute": "compass"
+    "Contribute": "compass",
+    "Sandbox": "shield-check"
 };
 let repos = [],
     repo, g, health, cy, chart, page = "Overview",
@@ -92,6 +93,12 @@ async function job(path, data) {
                 }
                 events.close();
                 resolve();
+                if (path === "/sandbox/runs") {
+                    notice(j.outcome === "failed" ? "Demo assertion failed · Cleanup " + j.cleanup :
+                        (j.outcome ? "Sandbox · " + j.outcome : j.status));
+                    if (page === "Sandbox") await showSandbox();
+                    return;
+                }
                 if (j.status === "done") {
                     notice("");
                     if (j.repository) await init(j.repository);
@@ -119,6 +126,7 @@ async function show(p, value = "") {
     $("title").textContent = p;
     $("tools").innerHTML = "";
     document.querySelectorAll("nav button").forEach(b => b.classList.toggle("active", b.dataset.value === p));
+    if (p === "Sandbox") return showSandbox();
     if (!repo) return render(hero("Investigate. Trace. Verify.", "Import a Python repository to explore its dependencies and trace bugs locally.", btn("Import repository", "add", "", "primary")) + `<div class="panel mt-3"><h2>Approved folders</h2>${list(health.approved,f=>row(esc(f),btn("Index folder","index",f)))}</div>`);
     const m = repo.meta;
     if (p === "Overview") {
@@ -127,6 +135,9 @@ async function show(p, value = "") {
         render(hero("Investigate a bug", "Trace symptoms through your code and inspect the evidence behind each lead.", btn("Start investigation →", "page", "Investigate", "primary")) +
             `<div class="stats">${[["file-code-2","Python files",m.files],["braces","Symbols",m.symbols],["workflow","Relationships",m.edges],["triangle-alert","Diagnostics",m.issues]].map(([i,t,v])=>`<div class="stat"><span class="tile">${icon(i)}</span>${t}<strong>${v}</strong></div>`).join("")}</div>
  <div class="grid"><div class="panel"><h2>${icon("history")} Recent investigations</h2>${replayRows(rs.slice(0,5))}${btn("View all →","page","Replay")}</div><div class="panel"><h2>${icon("network")} Code structure</h2><div class="chart"><canvas id="chart"></canvas></div></div></div>`);
+        if (g.reindex_required) $("view").insertAdjacentHTML("afterbegin", "<p>Re-index to apply the current source filtering policy.</p>");
+        if (m.scan_diagnostics?.length) $("view").insertAdjacentHTML("beforeend",
+            `<details class="panel"><summary>Source filtering (${m.scan_diagnostics.length})</summary>${m.scan_diagnostics.map(d=>row(esc(d.path),tag(d.action)+" "+esc(d.reason))).join("")}</details>`);
         const counts = {};
         g.nodes.forEach(n => counts[n.kind] = (counts[n.kind] || 0) + 1);
         chart = new Chart($("chart"), {
@@ -287,17 +298,32 @@ async function explore(p, value) {
     };
     await trace()
 }
+function evidenceCard(e) {
+    const status = e.redacted ? "Redacted excerpt" : e.verification_status || "unverified";
+    const location = (e.file_path || "Unknown file") + ":" + (e.start_line ?? "?") + "–" + (e.end_line ?? "?");
+    return `<article id="${esc(e.evidence_id)}">
+        ${row(tag(e.evidence_id)+" "+esc(e.symbol_id),esc(location))}
+        ${row(tag(status), "Original verification · "+esc(e.original_verification_status || "unverified"))}
+        ${block(e.source_excerpt)}
+        <details><summary>Evidence integrity</summary>
+        <p>Indexed snapshot · ${esc(e.snapshot_verification_status || "unverified")}</p>
+        <p>Revision <code>${esc(e.commit_hash || "unknown")}</code></p>
+        <p>Displayed SHA-256 <code>${esc(e.displayed_content_hash || "unavailable")}</code></p>
+        <p>Original SHA-256 <code>${esc(e.original_content_hash || "withheld or unavailable")}</code></p></details>
+    </article>`
+}
+
 async function report(id) {
     const r = await api("/reports/" + id);
     cy?.destroy();
     chart?.destroy();
     $("title").textContent = "Investigation #" + id;
     $("tools").innerHTML = `<a class="primary" href="/api/reports/${id}?download=true">Export JSON</a>`;
-    render(`<div class="panel">${tag(r.status)} ${tag(r.mode)} ${tag(r.commit_hash.slice(0,14))}<p>${esc(r.issue)}</p><h2>Ranked leads</h2>
+    render(`<div class="panel">${tag(r.status)} ${tag(r.mode)} ${tag((r.commit_hash || "unknown revision").slice(0,14))}<p>${esc(r.issue)}</p><h2>Ranked leads</h2>
  ${list(r.findings,h=>row(esc(h.hypothesis),tag(h.origin+" · "+h.score)+" "+h.support.map(k=>btn(k,"cite",k)).join(" ")),"Insufficient evidence. Try an exact function name.")}
- <p>Verified citations establish source text only. No tests ran.</p>
+ <p>Verification applies to each citation individually. Recorded checks come from a historical report. No tests ran.</p>
  ${r.rejected.length?`<details><summary>Diagnostics</summary>${esc(r.rejected.join(" "))}</details>`:""}</div>
- <div class="panel"><h2>Evidence trail</h2><div id="network"></div>${r.records.map(e=>`<article id="${e.evidence_id}">${row(tag(e.evidence_id)+" "+esc(e.symbol_id),esc(e.file_path+":"+e.start_line+"–"+e.end_line))}${block(e.source_excerpt)}</article>`).join("")}</div>
+ <div class="panel"><h2>Evidence trail</h2><div id="network"></div>${r.records.map(evidenceCard).join("")}</div>
  <div class="panel">${radar(r.affected.tests||[])}<hr><h2>Related changes</h2>${list(r.history,c=>row(esc(c.message),tag(c.hash.slice(0,8))),"No matching commits.")}<hr><h2>Verification steps</h2>${r.next_steps.map(esc).join(" ")}${r.patch?"<h2>Unverified proposal</h2>"+block(r.patch,"diff"):""}</div>`);
     let nodes = [
             ["Report", "issue"]
@@ -314,6 +340,7 @@ async function report(id) {
         }
     })
     r.records.forEach(e => {
+        if (!e.evidence_id || !e.symbol_id) return;
         nodes.push([e.evidence_id, "source"], [e.symbol_id, "symbol"]);
         edges.push([e.evidence_id, e.symbol_id, "cites"])
     });
@@ -324,7 +351,7 @@ async function report(id) {
     });
     for (const t of r.affected.tests || []) {
         nodes.push([t.path, "test"]);
-        edges.push([r.records[0].symbol_id, t.path, "related"])
+        if (r.records[0]?.symbol_id) edges.push([r.records[0].symbol_id, t.path, "related"])
     }
     draw(nodes, edges, k => {
         if (/^E\d+$/.test(k)) $(k)?.scrollIntoView()

@@ -16,7 +16,6 @@ Setup creates `.venv`, updates pip, setuptools and wheel, installs requirements-
 
 Use `source .venv/bin/activate` for interactive commands. VS Code defaults to .venv/bin/python. Select that interpreter manually if the editor has a previous selection. Run `./scripts/test.sh` for backend verification. The browser libraries are [vendored](../THIRD_PARTY_NOTICES.md).
 
-No Docker installation is needed for this release. The separate scripts/install-system.sh helper changes Debian packages and apt sources, installs a privileged Docker daemon and runs hello-world. Review it before any use. It does not enable a sandbox or change group membership.
 
 ## Configuration
 
@@ -29,6 +28,8 @@ Copy .env.example to .env only if .env does not already exist. Restart the serve
 | CD_MAX_FILES | 3000 | File count limit for eligible inputs |
 | CD_MAX_FILE | 300000 | Per-file byte threshold |
 | CD_MAX_BYTES | 16000000 | Combined eligible input byte limit |
+| CD_MAX_CLONE_BYTES | 128000000 | Sampled temporary clone byte threshold |
+| CD_SANDBOX_ENABLED | false | Permit approval for the fixed pricing demo |
 | CD_MODEL | qwen2.5-coder:1.5b | Installed local Ollama tag |
 
 Select a trusted project root, never an entire home directory. Keep private paths in the ignored .env file. Re-index after new commits. See [security](../SECURITY.md) for clone and storage limits.
@@ -51,3 +52,70 @@ In a second terminal run `./scripts/ollama.sh list`. If necessary, run `./script
 The embedding adapter needs Sentence Transformers, CPU PyTorch and NumPy, optionally faiss-cpu. These are outside the tested dependency set. CD_EMBEDDINGS points to a trusted local all-MiniLM-L6-v2 directory. Use a distinct directory after replacing weights so cached vectors stay separate. Live model and vector index validation are pending.
 
 CD_COVERAGE accepts a JSON mapping from exact repository source to a trusted Coverage.py JSON file exported with --show-contexts. Include a top-level commit_hash matching HEAD, repository-relative paths and pytest node IDs as contexts. Re-index to consume it. CodeDetective does not invoke repository tests to produce coverage.
+
+## Restricted pricing demo
+
+Static analysis works without Docker. The demo requires Linux amd64 and an active user session. Do not run scripts/install-system.sh for this path. That older helper installs a system daemon and runs a different container.
+
+### Rootless Docker prerequisites
+
+Follow [Docker's rootless instructions](https://docs.docker.com/engine/security/rootless/) and [cgroup guidance](https://docs.docker.com/engine/security/rootless/tips/). Confirm subordinate UID and GID allocations of at least 65,536 each, cgroup v2 and CPU, memory and PID controller delegation. Never grant Docker group access for the demo. The following Debian 13 commands require system administrator approval. Install only missing packages and load nf_tables only if needed.
+
+```bash
+sudo apt-get install --no-install-recommends uidmap iptables slirp4netns
+sudo modprobe nf_tables
+```
+
+If rootless Docker is absent, download the official rootless installer as the ordinary user. Inspect its contents and compare it against the referenced docker/docker-install revision before running it. It installs binaries under ~/bin, configures a Docker context and enables the user service.
+
+```bash
+mkdir -p data
+curl -fsSL https://get.docker.com/rootless -o data/rootless-install.sh
+less data/rootless-install.sh
+# Only after review and approval
+sh data/rootless-install.sh
+export PATH="$HOME/bin:$PATH"
+export DOCKER_HOST="unix://$XDG_RUNTIME_DIR/docker.sock"
+docker version
+docker info
+```
+
+Compose is optional. To reproduce the tested user-scoped plugin installation, first ensure there is no existing plugin to overwrite. Use the checksummed Linux amd64 build.
+
+```bash
+curl -fLsS https://github.com/docker/compose/releases/download/v5.8.1/docker-compose-linux-x86_64 -o data/compose
+echo 'cf2713394ca63900da5d00e0be12045634cea93a504e1ab2f2ae24eed7f2d359  data/compose' | sha256sum -c - &&
+  install -D -m 0755 data/compose "$HOME/.docker/cli-plugins/docker-compose"
+docker compose version
+```
+
+### Opt in and approve one run
+
+Use the rootless context to pull the reviewed image once. The application never downloads images automatically.
+
+```bash
+docker pull docker.io/library/python@sha256:493c6c74ffc9a9c235ac232846b1fef2820e08dcdf3ac3218b31a9ca074ff66d
+```
+
+Set `CD_SANDBOX_ENABLED=true` in the local .env and restart scripts/run.sh. The app looks for Docker in ~/bin/docker or /usr/bin/docker and uses only the current user's /run/user/UID/docker.sock. A remote or system daemon will not work. Check the Sandbox page for readiness.
+
+When you intend to authorize one run, open another terminal in the project root.
+
+```bash
+.venv/bin/python -m backend.app.sandbox.approval
+```
+
+Enter the one-time code only in the local Sandbox form, read the warning and confirm the checkbox. Run the check. The expected result is a failed regression with actual 190 and expected 180. Verify that cleanup is confirmed. No imported project is selected for execution. Turn off CD_SANDBOX_ENABLED and restart to disable execution. See the [security design](sandbox-security.md) for limitations.
+
+## Dependency checks
+
+Use a separate virtual environment for pip-audit. These commands send public dependency names and versions to the advisory service. Audit the runtime and development lists separately to cover every explicit pin.
+
+```bash
+python3 -m venv data/audit/venv
+data/audit/venv/bin/pip install pip-audit
+data/audit/venv/bin/pip-audit -r requirements.txt --no-deps --disable-pip
+data/audit/venv/bin/pip-audit -r requirements-dev.txt --no-deps --disable-pip
+```
+
+This checks known advisories. It does not verify artifact hashes or cover the image, frontend libraries or OS packages.

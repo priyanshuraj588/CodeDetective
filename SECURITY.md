@@ -1,15 +1,27 @@
 # Security and privacy
 
-Use a trusted single-user host. Anyone with local access can read the unauthenticated API. Do not expose the port to a network. Use exact, trusted project roots and trusted Git metadata. Avoid folders concurrently modified by other users. Git imports read committed blobs, skip symlink modes and never check out public repositories. Plain folders exclude symlinks, hard links, common sensitive names, virtual environments and binary content. These filters cannot reliably detect all secrets.
+CodeDetective is a single-user, loopback-only developer tool. Start it with scripts/run.sh. Never expose it through a public listener, shared reverse proxy or port forwarding. Local processes can read the ordinary API and submit analysis requests. Host and Origin checks are browser protections. They do not authenticate a local OS user.
 
-Indexing caps eligible files, individual bytes and total source bytes. These caps do not bound the full Git clone, decompression or AST complexity. Inspect repository size and provenance before import. Git history can contain deleted secrets. Public imports and issue links contact GitHub. Local AI receives selected snippets and report text. Treat model text, diffs and repository contents as untrusted.
+## Ingestion and data handling
 
-The ignored data directory contains plaintext source, reports, caches and managed clones. Deletion is logical, not secure erasure. Embedding caches can outlive an index. Remove secrets before exporting. The service never requests shell commands from the model. No test runner is exposed.
+- Approve only trusted project roots and Git metadata. Use private directories that other users cannot change. Local Git analysis reads committed blobs. Folder scanning rejects symlink paths, skips hard links and rechecks opened files using directory-relative descriptors.
+- Remote imports accept public GitHub HTTPS repository addresses. Git runs with fixed operations, no shell, disabled redirects, hooks and credential prompts, and a reduced environment. GitHub issue requests use a fixed API host. Ollama requests use loopback. These HTTP clients disable proxy inheritance and redirects and limit JSON responses.
+- File, symbol, subprocess and queue limits reduce resource use. Clone monitoring samples temporary disk usage. It can overshoot and does not cap every transferred byte. Git metadata, decompression, ignore rules and Python parsing still consume host resources. Do not treat ingestion as isolated from hostile input.
+- Common key, bearer, credential and password patterns are filtered from inputs and redacted from reports. This is heuristic. Remove sensitive data yourself before indexing, requesting inference or sharing reports. Older snapshots, commits and exports can still contain secrets. Redaction does not retroactively erase stored data or provide secure deletion.
+- The ignored data directory contains plaintext code, reports, clones, model assets and job history. Keep custom CD_DATA locations private and outside version control. Index deletion does not remove every cache or exported copy.
 
-Report vulnerabilities privately to the maintainer with a minimal synthetic example. Do not post private repositories or sensitive logs.
+## Upgrading indexes
 
-## Reporting and scope
+Follow the [backup and re-index procedure](docs/releases/v0.2.0.md#upgrade-from-v010) for every existing repository. Python AST checks and pattern matching filter source before indexing. Replay and export withhold original hashes for redacted excerpts and show a digest of the displayed text. Historical verification can be incomplete. Treat all previous storage and exported copies as potentially sensitive.
 
-The 0.1.x pre-release is the current review target. Use GitHub's private vulnerability reporting option if the repository offers it. Otherwise request a private contact channel without revealing the vulnerability in a public issue. Include the affected revision, expected behavior, observed impact and a minimal redacted example.
+## Execution boundary
 
-Use the default ignored data directory. If you override CD_DATA, place it outside the checkout or explicitly ignore the new path. Git history, generated exports and logs deserve the same protection as source files. Review any suggested patch manually. An accepted citation or syntactically valid diff is insufficient evidence of a fix.
+The v0.2.0 restricted pre-release adds an optional, disabled-by-default [restricted demo](docs/sandbox-security.md). Only a specific hash-pinned first-party function can run after explicit local authorization. Imported projects and AI-generated patches remain ineligible. A source citation or a valid diff cannot prove a fix.
+
+The Docker group can give root-equivalent access to the host. Do not add the application account to it. The demo requires [rootless Docker](https://docs.docker.com/engine/security/rootless/) with a local user socket, cgroup v2 and seccomp. Protect that socket as carefully as your user account. The container shares the host kernel and is unsuitable for running arbitrary untrusted code.
+
+Use a single worker. Approval consumption uses an in-process lock. A crash or daemon outage can interrupt cleanup. Follow the [recovery guidance](docs/sandbox-security.md) and inspect cleanup status before another run.
+
+## Reporting
+
+Report issues privately to the maintainer. Use GitHub private vulnerability reporting if available. Otherwise request a private contact channel without disclosing exploit details publicly. Include the affected revision, observed impact and a minimal synthetic reproduction. Never submit private repositories, tokens, one-time codes or unredacted logs.
