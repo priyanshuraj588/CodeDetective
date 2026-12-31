@@ -2,7 +2,7 @@
 
 **Investigate. Trace. Verify.**
 
-CodeDetective is a local-first investigation tool for Python repositories. Start with a symptom, find the definitions and callers involved, and inspect the source behind each lead. This **local release candidate** targets v1.0.0. The published baseline is v0.2.0. Local analysis works offline. Optional local inference adds a hypothesis and can propose a diff for review.
+CodeDetective is a local-first investigation tool for Python repositories. Start with a symptom, find the definitions and callers involved, and inspect the source behind each lead. This branch contains [**v1.0.0-rc.1**](docs/releases/completion.md) for local evaluation. The published baseline is v0.2.0. Local analysis works offline. Optional local inference adds a hypothesis and can propose a diff for review.
 
 ![Local pricing investigation dashboard](docs/screenshots/overview.png)
 
@@ -72,13 +72,17 @@ ollama list
 
 The default model is `qwen2.5-coder:1.5b`. Set `CD_MODEL` in `.env` to select another installed local model. Restart CodeDetective after configuration changes. Refresh the page and select **Use local AI** for an investigation. The client uses `127.0.0.1:11434`. For project-local installation and CPU settings see [setup](docs/setup.md).
 
+## Optional semantic retrieval
+
+On x86-64 Linux, run `./scripts/setup-semantic.sh` once to download the CPU dependencies and pinned MiniLM snapshot. Start the preview with `./scripts/preview.sh` on a free port 8010. Check **Settings** and select hybrid search. Inspect the channels on each result to confirm vector matches. [Setup and fallback behavior](docs/setup.md#cpu-semantic-preview).
+
 ## Restricted pricing demo
 
 **Disabled by default.** The Sandbox view reports rootless Docker availability, the approved image and resource limits. An explicit checkbox and a short-lived code from the local terminal authorize one selected pricing operation. Choose a baseline check, pinned correction, fractional input trial or bisection of a separate five-commit fixture. The comparison uses a second disposable container only after a reproduced failure and confirmed cleanup. Imported projects and model output cannot run.
 
 The demo should report a failed assertion with actual 190 and expected 180. Inspect the output, exit code, elapsed time and cleanup status in execution history. Docker shares the kernel. Keep the feature disabled unless you intend to use it on a trusted machine.
 
-Read the [setup instructions](docs/setup.md#restricted-pricing-demo), [threat model](docs/sandbox-security.md) and [local review](docs/reviews/completion.md) before enabling execution.
+Read the [setup instructions](docs/setup.md#restricted-pricing-demo), [threat model](docs/sandbox-security.md) and [local review](docs/reviews/completion.md) before launching with `CD_SANDBOX_ENABLED=true ./scripts/preview.sh`.
 
 ## Investigation features
 
@@ -128,12 +132,19 @@ python -m pytest backend/tests
 ./scripts/test.sh
 ```
 
-The final core run passed **122 tests at 95.42% statement coverage**. Two separate Chrome checks and two live CPU retrieval tests passed. A local Qwen investigation completed in 20.95 seconds. The approved rootless Docker comparison reproduced 190 and observed 180 after the correction. The fractional input yielded 199.9. Four probes identified the first failing fixture revision.
+Pull requests to main run the core checks, publish a coverage summary and audit the Python pins. To run the additional checks locally with Chrome and the semantic setup installed, use
+
+```bash
+.venv/bin/pytest backend/tests/check_workspace.py backend/tests/check_evidence_ui.py
+HF_HUB_OFFLINE=1 .venv-semantic/bin/pytest backend/tests/check_semantic.py
+```
+
+The candidate verification run passed **122 tests at 95.31% statement coverage**. Two separate Chrome checks and two live CPU retrieval tests passed. A local Qwen investigation completed in 14.18 seconds. The approved rootless Docker comparison reproduced 190 and observed 180 after the correction. The fractional input yielded 199.9. Four probes identified the first failing fixture revision.
 
 On seven queries covering three upstream fixes in Requests and Flask, hybrid retrieval achieved 0.643 Recall@5, 0.643 MRR@5 and 4/7 top-one hits. Both ambiguous Requests queries missed the top five. [Benchmark methods and limitations](docs/benchmarks.md) · [Acceptance checklist](docs/reviews/completion.md).
 
 ## Limits and roadmap
 
-Python dispatch can hide dependencies. The history window covers up to 30 commits. Model claims remain hypotheses. GitHub import and issue retrieval lack live end-to-end verification in this review. Execution is restricted to pinned pricing examples. The host has soft clone budgets and no hard SQLite quota. Read the [roadmap](ROADMAP.md) and [contributing guide](CONTRIBUTING.md).
+Python dispatch can hide dependencies. The history window covers up to 30 commits. Model claims remain hypotheses. GitHub import and issue retrieval lack live end-to-end verification in this review. Execution is restricted to pinned pricing examples. The host has soft clone budgets and no hard SQLite quota. Priorities include hard storage limits, broader defect benchmarks and assistive technology testing. Read the [roadmap](ROADMAP.md) and [contributing guide](CONTRIBUTING.md).
 
 CodeDetective is available under the [MIT License](LICENSE). Vendored dependencies retain their own licenses.

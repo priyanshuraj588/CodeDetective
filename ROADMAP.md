@@ -1,6 +1,6 @@
 # Roadmap
 
-The published baseline is [v0.2.0](docs/releases/v0.2.0.md). The [local release candidate review](docs/reviews/completion.md) maps evidence and remaining checks to the ten open issues.
+The published baseline is [v0.2.0](docs/releases/v0.2.0.md). The [v1.0.0-rc.1 review](docs/reviews/completion.md) maps evidence and remaining checks to the ten open issues.
 
 1. **Security and runner recovery · #1, #8** Evaluate hard transfer and host storage quotas, failure under pressure, daemon outages and full dependency hash locking.
 2. **Experiment design · #2–4** Extend repeated controlled trials and immutable revision-linked evidence within a separately reviewed policy. Keep imported histories read-only.

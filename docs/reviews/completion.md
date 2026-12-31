@@ -1,8 +1,8 @@
-# Consolidated local pull request draft
+# CodeDetective v1.0.0-rc.1 verification
 
 ## Verify local semantic search, fault localization and restricted pricing experiments
 
-Target main from feat/v1.0.0-project-completion. This draft references #1–10 without closing them. The published baseline is e0d8aa1. No changes were submitted remotely.
+Target main from feat/v1.0.0-project-completion. This review references #1–10 without closing them. The published baseline is e0d8aa1.
 
 The implementation connects source browsing and static impact analysis with model-assisted investigation, replay and export. It adds model-content cache invalidation, offline CPU retrieval, explicit call ranking, digest checks, nested credential filtering and serialized maintenance. Four restricted pricing operations share the original isolation policy and one-time approval boundary.
 
@@ -10,10 +10,10 @@ The implementation connects source browsing and static impact analysis with mode
 
 | Criterion | Result and evidence |
 |---|---|
-| Backend | 122 passed with 95.42% coverage in .venv. The same 122 passed in .venv-semantic. Baseline rerun at 171add8 was 93 at 91.06%. |
+| Backend | 122 passed with 95.31% coverage in .venv. The same 122 passed in .venv-semantic. Baseline rerun at 171add8 was 93 at 91.06%. |
 | Browser | Two additional Chrome tests passed, including interrupted events with a single submission, keyboard search, graph rendering, history, comparison and exports. |
 | Responsive interface | Navigation and overflow checks at widths 1440, 1280, 820 and 390 passed. Live semantic search and report history were also exercised at these widths. No full accessibility certification. |
-| Local AI | Qwen2.5-Coder 1.5B returned a validated proposal with six records in 20.95 s. Citation checks establish source provenance only. |
+| Local AI | Qwen2.5-Coder 1.5B returned a validated proposal with six records in 14.18 s. Citation checks establish source provenance only. |
 | Semantic search | Two opt-in live tests passed. Checked real encoder reuse, one-file invalidation, cascade deletion, FAISS versus NumPy and ties. |
 | Docker and resources | Rootless Docker 29.10.2 checked actual enforcement settings, eight trial cleanups, a shortened timeout and idempotent reconciliation. Host transfer and storage limits remain soft. No live pressure or daemon-loss drill. |
 | Git bisection | Four real probes located the first failing commit in a five-revision disposable Git fixture. Imported history is read-only. |
@@ -21,7 +21,7 @@ The implementation connects source browsing and static impact analysis with mode
 | Security | Ruff and formatting passed. Bandit at medium and high severity reported no findings. pip check passed in both environments. pip-audit reported no known advisories for the development list including runtime pins and the optional list using upstream torch 2.16.0 for its CPU build. OS, browser libraries and container images were outside this audit. |
 | Migrations | Fresh schema and populated 5f3cbd34d74b to aa18 upgrade, repeated upgrade, SQLite integrity and preview foreign-key checks passed. |
 | Benchmarks | [Seven public defect queries](../benchmarks.md#public-defect-evaluation) evaluated all three modes. Reproduction requires pinned source archives. |
-| Publication | Local release candidate only. No push, merge, release tag or issue changes. |
+| Publication | Candidate for branch review. Merge, tagging and formal release require separate approval. |
 
 ## Remaining gates by issue
 

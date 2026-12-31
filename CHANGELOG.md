@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased · v1.0.0 target
+## [v1.0.0-rc.1](docs/releases/completion.md) · pending review
 
 - Add source browsing, neighborhood graphs, impact classes, revision comparisons, static alternatives, replay comparison and Markdown downloads.
 - Add conditional vector persistence, history ranking and repository indexes. See [migration instructions](docs/setup.md#upgrade-and-troubleshooting).

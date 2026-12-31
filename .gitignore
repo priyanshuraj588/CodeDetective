@@ -60,3 +60,22 @@ id_rsa*
 id_ed25519*
 credentials.json
 secrets.json
+
+# Private runtime state when CD_DATA points outside data/
+.approvals/
+.active-demo
+.sandbox/
+.sandbox-*/
+*.onnx
+*.pt
+*.pth
+*.ckpt
+*.whl
+*.tar.gz
+*.swo
+*.code-workspace
+.envrc
+.netrc
+.pypirc
+*.p8
+*.ppk
