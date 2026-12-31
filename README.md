@@ -1,0 +1,101 @@
+# CodeDetective
+
+**Investigate. Trace. Verify.**
+
+CodeDetective is a local-first investigation tool for Python repositories. Start with a symptom, find the definitions and callers involved, and inspect the source behind each lead. The **v0.1.0 pre-release** works offline with local repositories. Optional local inference adds a hypothesis and can propose a diff for review.
+
+## Why use it?
+
+A traceback often identifies where a failure surfaced. The faulty calculation may live several calls away. CodeDetective puts source excerpts, dependency paths, related changes and candidate regression tests in one investigation record. A verified citation means the excerpt matches the indexed source. The cause still needs testing.
+
+## Quick start on Debian or Linux
+
+Use a checkout of the project and run these commands from its root. The tested environment is Debian 13, Python 3.13 and SQLite with FTS5. Git must be available at `/usr/bin/git`. On Debian 13, install any missing prerequisites first.
+
+```bash
+sudo apt install git python3 python3-venv ca-certificates curl
+```
+
+```bash
+./scripts/setup.sh
+./scripts/run.sh
+```
+
+Open [localhost on port 8000](http://127.0.0.1:8000). Setup installs the pinned Python dependencies in `.venv` and applies database migrations. Initial installation needs network access. The browser libraries are included. Docker, Node.js, API keys and model downloads are optional or unnecessary for the core workflow.
+
+Keep the service on loopback. The API has no user authentication. Review [security and data handling](SECURITY.md) before indexing sensitive code.
+
+## Investigate the included example
+
+1. Click **Index folder** beside `examples/buggy-demo-repository`. This reads source files without running the example.
+2. Open **Investigate** and enter “discount_total gives 190 instead of 180 for a 10 percent discount on 200”.
+3. Compare the calculation in `pricing.py` with the assertion in `test_checkout.py`. Subtracting 10 directly gives 190. A 10% discount on 200 subtracts 20.
+4. In **Blast radius**, trace `pricing.discount_total` through checkout to the order endpoint and the regression test.
+5. Open **Replay** to inspect the saved findings or export JSON. Review the export for private data before sharing it.
+
+For another project, copy `.env.example` to `.env` if you do not already have one. Set `CD_APPROVED` to a JSON array of exact project folders, restart and use **Import repository**. Local Git analysis reads committed HEAD. Re-index after committing changes. Plain folders use content snapshots.
+
+## Optional local AI
+
+With Ollama installed and its local service running, pull one model and check the installed tag.
+
+```bash
+ollama pull qwen2.5-coder:1.5b
+ollama list
+```
+
+The default model is `qwen2.5-coder:1.5b`. Set `CD_MODEL` in `.env` to select another installed local model. Restart CodeDetective after configuration changes. Refresh the page and select **Use local AI** for an investigation. The client uses `127.0.0.1:11434`. For project-local installation and CPU settings see [setup](docs/setup.md).
+
+## Implemented in v0.1.0
+
+| Capability | What you can inspect |
+| --- | --- |
+| Indexing | Approved folders, public GitHub imports, revision hashes, changed files and Ruff diagnostics |
+| Code DNA | Python definitions, calls, imports, inheritance and static route declarations |
+| Impact analysis | Reverse dependency paths, affected endpoints and test suggestions |
+| Git history | Recent commits, file diffs, changed definitions and HEAD blame |
+| Retrieval | SQLite keyword matches and graph neighbors combined with reciprocal rank fusion |
+| Investigations | Ranked leads, verified source excerpts, optional local model proposals and an evidence graph |
+| Replay and contribution planning | Saved reports, JSON export and reading plans from issue descriptions or public GitHub issue links |
+
+## Architecture
+
+```mermaid
+flowchart TD
+    UI[Browser workspace] <-->|REST and progress events| API[FastAPI]
+    API --> Jobs[In-process job worker]
+    Jobs --> Index[Git and folder indexing]
+    Index --> Analysis[Python AST, Ruff and NetworkX]
+    Analysis --> Store[(SQLite and FTS5)]
+    Jobs --> Flow[LangGraph investigation]
+    Flow --> Search[Keyword and graph retrieval]
+    Search --> Store
+    Flow -. optional .-> Model[Local Ollama]
+    Flow --> Verify[Source and proposal checks]
+    Verify --> Reports[Replay and JSON reports]
+    Reports --> Store
+```
+
+The modular monolith uses Python, FastAPI, Pydantic, SQLAlchemy and Alembic. The browser uses HTML, CSS, vanilla JavaScript, Bootstrap, Cytoscape.js, Chart.js, Highlight.js and Lucide. See [architecture](docs/architecture.md), [API](docs/api.md), [ranking methodology](docs/methodology.md) and [third-party notices](THIRD_PARTY_NOTICES.md).
+
+## Verification
+
+Run from the project root after setup.
+
+```bash
+source .venv/bin/activate
+python -m ruff check .
+python -m ruff format --check .
+python -m pytest backend/tests
+./scripts/test.sh
+```
+
+The local v0.1.0 publication check on Python 3.13.5 passed both Ruff checks and **12 backend tests**. Coverage.py measured **82% statement coverage** of `backend/app` (909 statements, 163 missed). Bandit reported no medium or high findings in its configured scan. These checks exclude execution of imported repositories and demo tests.
+
+## Limits and roadmap
+
+Dynamic Python calls can hide dependencies. The current history window covers up to 30 commits. A missing graph path does not establish safety. Model proposals can be wrong even when citations match. Public GitHub import and issue retrieval have not been verified end to end.
+
+The next milestone is a restricted, approval-gated Docker test runner. Sandboxed patch validation, counterfactual debugging and automated Git bisection remain planned. Live embedding and FAISS verification are pending. See the [roadmap](ROADMAP.md) and [contributing guide](CONTRIBUTING.md).
+
+CodeDetective is available under the [MIT License](LICENSE). Vendored dependencies retain their own licenses.

@@ -1,0 +1,356 @@
+"use strict";
+const $ = id => document.getElementById(id),
+    esc = x => String(x ?? "").replace(/[&<>"']/g, c => "&#" + c.charCodeAt(0) + ";"),
+    icon = n => `<i data-lucide="${n}"></i>`,
+    icons = () => lucide.createIcons(),
+    btn = (name, action, value = "", cls = "link") => `<button class="${cls}" data-action="${action}" data-value="${esc(value)}">${esc(name)}</button>`,
+    block = (body, lang = "python") => `<pre><code class="language-${lang}">${esc(body)}</code></pre>`,
+    tag = x => `<span class="tag">${esc(x)}</span>`,
+    row = (a, b = "") => `<div class="rowitem">${a}${b}</div>`,
+    list = (xs, fn, msg = "No results") => xs.map(fn).join("") || `<p>${msg}</p>`;
+const pages = {
+    "Overview": "layout-dashboard",
+    "Investigate": "scan-search",
+    "Code DNA": "network",
+    "Blast radius": "radar",
+    "Search": "search",
+    "Git history": "git-commit-horizontal",
+    "Static analysis": "list-checks",
+    "Replay": "history",
+    "Repositories": "folder-git-2",
+    "Contribute": "compass"
+};
+let repos = [],
+    repo, g, health, cy, chart, page = "Overview",
+    busy = false;
+$("nav").innerHTML = Object.entries(pages).map(([p, i], k) => ([0, 2, 7].includes(k) ? `<small>${({0:"Workspace",2:"Analysis",7:"Library"})[k]}</small>` : "") + `<button data-action="page" data-value="${p}">${icon(i)}${p}</button>`).join("");
+
+function notice(s) {
+    $("notice").hidden = !s;
+    $("notice").textContent = s
+}
+window.onunhandledrejection = e => notice(e.reason.message);
+async function api(path, data, method = data ? "POST" : "GET") {
+    const res = await fetch("/api" + path, {
+        method,
+        headers: {
+            "Content-Type": "application/json",
+            "X-CodeDetective": "1"
+        },
+        body: JSON.stringify(data)
+    });
+    if (!res.ok) {
+        let error = await res.json().catch(() => ({}));
+        throw Error(typeof error.detail === "string" ? error.detail : "Request failed. Check your input.")
+    }
+    return res.json()
+}
+const base = () => "/repositories/" + repo.id;
+async function init(id) {
+    [repos, health] = await Promise.all([api("/repositories"), api("/health")]);
+    $("mode").textContent = health.available ? "Local AI available" : "Deterministic mode";
+    $("folders").innerHTML = health.approved.map(p => `<option value="${esc(p)}"></option>`).join("");
+    $("choices").innerHTML = health.approved.map(p => btn(p, "fill", p)).join(" ");
+    repo = repos.find(r => r.id == id) || repos[0];
+    $("repo").innerHTML = repos.map(r => `<option value="${r.id}">${esc(r.source.split("/").pop())}</option>`).join("") || "<option>No repository</option>";
+    if (repo) {
+        $("repo").value = repo.id;
+        g = await api(base() + "/graph")
+    }
+    $("revision").textContent = repo?.head.slice(0, 12) || "";
+    await show("Overview")
+}
+$("repo").onchange = e => init(e.target.value);
+$("add").onclick = () => $("modal").showModal();
+$("close").onclick = () => $("modal").close();
+$("importForm").onsubmit = e => {
+    e.preventDefault();
+    $("modal").close();
+    job("/repositories", {
+        source: $("source").value.trim()
+    })
+};
+async function job(path, data) {
+    if (busy) return;
+    busy = true;
+    try {
+        const {
+            job: id
+        } = await api(path, data);
+        const events = new EventSource("/api/jobs/" + id + "/events");
+        await new Promise((resolve, reject) => {
+            events.onerror = () => {
+                events.close();
+                reject(Error("Progress stream interrupted. Refresh to see saved records."))
+            };
+            events.onmessage = async e => {
+                const j = JSON.parse(e.data);
+                notice(j.message || j.status);
+                if (["running", "queued"].includes(j.status)) {
+                    $("notice").insertAdjacentHTML("beforeend", btn("Cancel", "cancel", id, "secondary"));
+                    return
+                }
+                events.close();
+                resolve();
+                if (j.status === "done") {
+                    notice("");
+                    if (j.repository) await init(j.repository);
+                    else await report(j.investigation)
+                }
+            }
+        })
+    } finally {
+        busy = false
+    }
+}
+
+function render(html) {
+    $("view").innerHTML = html;
+    document.querySelectorAll("pre code").forEach(el => hljs.highlightElement(el));
+    icons()
+}
+const art = `<svg viewBox="0 0 400 190" aria-hidden="true"><defs><pattern id="dots" width="15" height="15" patternUnits="userSpaceOnUse"><circle cx="5" cy="5" r="1" fill="#ffffff35"/></pattern></defs><rect width="400" height="190" fill="url(#dots)"/><g stroke="#afa1ff" stroke-width="1.5" fill="none"><path d="M55 52 H114 L155 93 H220 L280 33 H350 M95 157 L158 94 M220 94 L270 144 H360 M316 97 H260 L219 94"/><circle cx="195" cy="89" r="68" stroke-dasharray="4 6"/><circle cx="195" cy="89" r="48" fill="#5640af" stroke="#dedaff" stroke-width="6"/><path d="M231 123l40 40" stroke="#fff" stroke-width="12" stroke-linecap="round"/><path d="M181 77l-13 12 13 12m26-24 13 12-13 12m-7-31-11 38" stroke="#fff" stroke-width="4"/></g>${[[55,52],[95,157],[350,33],[360,144],[316,97]].map(([x,y])=>`<circle cx="${x}" cy="${y}" r="7" fill="#66ead0" stroke="#5446a5" stroke-width="3"/>`).join("")}</svg>`;
+const hero = (title, body, action) => `<div class="hero">${art}<h2>${title}</h2><p>${body}</p>${action}</div>`;
+const replayRows = rs => list(rs, r => row(btn(r.issue, "report", r.id), tag(r.status)), "No investigations saved yet. Start with a symptom or traceback.");
+async function show(p, value = "") {
+    page = p;
+    cy?.destroy();
+    chart?.destroy();
+    $("title").textContent = p;
+    $("tools").innerHTML = "";
+    document.querySelectorAll("nav button").forEach(b => b.classList.toggle("active", b.dataset.value === p));
+    if (!repo) return render(hero("Investigate. Trace. Verify.", "Import a Python repository to explore its dependencies and trace bugs locally.", btn("Import repository", "add", "", "primary")) + `<div class="panel mt-3"><h2>Approved folders</h2>${list(health.approved,f=>row(esc(f),btn("Index folder","index",f)))}</div>`);
+    const m = repo.meta;
+    if (p === "Overview") {
+        const rs = await api(base() + "/replay");
+        $("tools").innerHTML = btn("Re-index", "index", repo.source, "secondary");
+        render(hero("Investigate a bug", "Trace symptoms through your code and inspect the evidence behind each lead.", btn("Start investigation →", "page", "Investigate", "primary")) +
+            `<div class="stats">${[["file-code-2","Python files",m.files],["braces","Symbols",m.symbols],["workflow","Relationships",m.edges],["triangle-alert","Diagnostics",m.issues]].map(([i,t,v])=>`<div class="stat"><span class="tile">${icon(i)}</span>${t}<strong>${v}</strong></div>`).join("")}</div>
+ <div class="grid"><div class="panel"><h2>${icon("history")} Recent investigations</h2>${replayRows(rs.slice(0,5))}${btn("View all →","page","Replay")}</div><div class="panel"><h2>${icon("network")} Code structure</h2><div class="chart"><canvas id="chart"></canvas></div></div></div>`);
+        const counts = {};
+        g.nodes.forEach(n => counts[n.kind] = (counts[n.kind] || 0) + 1);
+        chart = new Chart($("chart"), {
+            type: "doughnut",
+            data: {
+                labels: Object.keys(counts),
+                datasets: [{
+                    data: Object.values(counts),
+                    backgroundColor: ["#7154e6", "#37baa4", "#f7ac58", "#6197fa"]
+                }]
+            },
+            options: {
+                cutout: "70%",
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: {
+                        position: "right",
+                        labels: {
+                            usePointStyle: true,
+                            padding: 20
+                        }
+                    }
+                }
+            }
+        })
+    }
+    if (p === "Repositories") render(`<div class="panel">${repos.map(r=>row(esc(r.source),btn("Open","open",r.id)+btn("Delete","remove",r.id,"secondary danger"))).join("")}</div>`);
+    if (p === "Replay") render(`<div class="panel">${replayRows(await api(base()+"/replay"))}</div>`);
+    if (p === "Contribute") {
+        render(`<form class="panel" id="navigate"><h2>Contribution navigator</h2><textarea id="issue" minlength="2" required placeholder="Describe an issue or paste a public GitHub issue URL"></textarea><p>Issue links contact GitHub. Descriptions are analyzed locally.</p><button>Build reading plan</button></form><div id="details"></div>`);
+        $("navigate").onsubmit = async e => {
+            e.preventDefault();
+            const r = await api(base() + "/navigate", {
+                issue: $("issue").value
+            });
+            $("details").innerHTML = `<div class="panel"><h2>Suggested reading order</h2>${list(r.reading,n=>row(btn(n.id,"impact",n.id),tag(n.kind+" · "+n.path+":"+n.start)))}<hr>${radar(r.tests)}<hr><ol>${r.steps.map(x=>"<li>"+esc(x)+"</li>").join("")}</ol></div>`
+        }
+    }
+    if (p === "Investigate") {
+        render(`<form class="panel" id="issueForm"><h2>Describe the failure</h2><textarea id="issue" required minlength="2" maxlength="12000" placeholder="What happened? Include expected behavior, stack traces or logs. Remove secrets first."></textarea><label><input type="checkbox" id="ai" ${health.available?"":"disabled"}> Use local AI · ${esc(health.model)} ${health.available?"":"(unavailable)"}</label><p>Source references are checked against the index. No repository code will run.</p><button>Investigate</button></form>`);
+        $("issueForm").onsubmit = e => {
+            e.preventDefault();
+            job(base() + "/investigations", {
+                issue: $("issue").value,
+                ai: $("ai").checked
+            })
+        }
+    }
+    if (p === "Static analysis") render(`<div class="panel"><h2>Ruff diagnostics</h2>${list(g.issues,i=>row(tag(i.code)+esc(i.message),esc(i.path+":"+i.line)),"No Ruff diagnostics in indexed files.")}</div>`);
+    if (p === "Search") {
+        render(`<form class="panel actions" id="search"><input id="term" type="text" placeholder="Search functions, classes and source" required><button>Search</button></form><div id="details"></div>`);
+        $("search").onsubmit = async e => {
+            e.preventDefault();
+            const hits = await api(base() + "/search?q=" + encodeURIComponent($("term").value));
+            $("details").innerHTML = list(hits, n => `<div class="panel mb-3">${row(btn(n.id,"impact",n.id),tag(n.path+":"+n.start))}${block(n.excerpt)}</div>`);
+            document.querySelectorAll("pre code").forEach(el => hljs.highlightElement(el))
+        }
+    }
+    if (p === "Code DNA") {
+        render(`<div class="panel"><h2>Dependency graph</h2><p>Select a node to inspect it. Showing up to 120 symbols. ${m.unresolved} unresolved references omitted from the graph.</p><div id="network"></div><div id="details"></div><details><summary>All relationships</summary>${g.edges.slice(0,500).map(e=>row(esc(e.source+" → "+e.target),tag(e.type+(e.resolved?"":" ?")))).join("")}</details></div>`);
+        draw(g.nodes.slice(0, 120).map(n => [n.id, n.kind]), g.edges.filter(e => e.resolved).map(e => [e.source, e.target, e.type]), id => {
+            let n = g.nodes.find(n => n.id === id);
+            $("details").innerHTML = row(tag(n.path + ":" + n.start) + " " + esc(id), btn("Trace impact", "impact", id)) + esc((n.decorators || []).join(" ") + " " + (n.parameters || ""))
+        })
+    }
+    if (p === "Blast radius" || p === "Git history") await explore(p, value)
+}
+
+function draw(nodes, edges, click) {
+    const ids = new Set(nodes.map(n => n[0]));
+    cy = cytoscape({
+        container: $("network"),
+        elements: [...nodes.map(([id, kind]) => ({
+            data: {
+                id,
+                kind
+            }
+        })), ...edges.filter(([a, b]) => ids.has(a) && ids.has(b)).map(([source, target, type]) => ({
+            data: {
+                source,
+                target,
+                type
+            }
+        }))],
+        style: [{
+                selector: "node",
+                style: {
+                    label: "data(id)",
+                    color: "#282146",
+                    "font-size": 11,
+                    "background-color": "#6547db",
+                    "text-margin-y": -6
+                }
+            },
+            {
+                selector: 'node[kind="module"],node[kind="source"]',
+                style: {
+                    "background-color": "#18af95"
+                }
+            },
+            {
+                selector: "edge",
+                style: {
+                    width: 1.5,
+                    "curve-style": "bezier",
+                    "target-arrow-shape": "triangle",
+                    "line-color": "#a3acc5",
+                    "target-arrow-color": "#a3acc5",
+                    label: "data(type)",
+                    "font-size": 8,
+                    color: "#626b84",
+                    "text-background-color": "#fff",
+                    "text-background-opacity": 1
+                }
+            },
+            {
+                selector: ":selected",
+                style: {
+                    "background-color": "#ed903c"
+                }
+            }
+        ],
+        layout: {
+            name: "breadthfirst",
+            directed: true,
+            spacingFactor: 1.4,
+            padding: 25
+        }
+    });
+    cy.on("tap", "node", e => click(e.target.id()))
+}
+
+function radar(tests) {
+    return "<h2>Regression test radar</h2>" + list(tests, t => row(esc(t.path), esc(t.reasons.join(", "))), "No test links found. Other tests may still be relevant.")
+}
+async function explore(p, value) {
+    const impact = p === "Blast radius";
+    if (!impact && repo.head.startsWith("snapshot-")) return render('<div class="panel">This folder snapshot has no Git history. Import a Git repository to see commit diffs and blame.</div>');
+    const opts = impact ? g.nodes.map(n => n.id) : g.nodes.filter(n => n.kind === "module").map(n => n.path);
+    render(`<div class="panel"><form class="actions" id="trace"><select aria-label="Target" id="target">${opts.map(o=>`<option>${esc(o)}</option>`).join("")}</select>${impact?'Depth <input type="number" id="depth" min="1" max="12" value="4">':""}<button>${impact?"Trace impact":"Inspect file"}</button></form><div id="details"></div></div>`);
+    if (value) $("target").value = value;
+    async function trace(rev = "") {
+        const v = encodeURIComponent($("target").value);
+        if (impact) {
+            const a = await api(base() + "/impact?target=" + v + "&depth=" + $("depth").value);
+            $("details").innerHTML = `<h2>${a.direct} direct · ${a.affected.length-a.direct} indirect</h2><p>${esc(a.limitations)}</p>${a.affected.map(n=>row(esc(n.trace.join(" ← ")),tag(n.routes?.join(", ")||n.kind))).join("")}<hr>${radar(a.tests)}`
+        } else {
+            const a = await api(base() + "/history?path=" + v + "&revision=" + rev);
+            $("details").innerHTML = list(a.commits, c => row(btn(c.message, "revision", c.hash), tag(c.hash.slice(0, 9)))) + "<p>Changed definitions · " + esc(a.changed_symbols?.join(", ") || "No match") + "</p><h2>Commit diff</h2>" + block(a.diff, "diff") + "<h2>HEAD blame</h2>" + block(a.blame, "plaintext")
+        }
+    }
+    $("trace").onsubmit = e => {
+        e.preventDefault();
+        trace()
+    };
+    $("details").onclick = e => {
+        if (e.target.dataset.action === "revision") trace(e.target.dataset.value)
+    };
+    await trace()
+}
+async function report(id) {
+    const r = await api("/reports/" + id);
+    cy?.destroy();
+    chart?.destroy();
+    $("title").textContent = "Investigation #" + id;
+    $("tools").innerHTML = `<a class="primary" href="/api/reports/${id}?download=true">Export JSON</a>`;
+    render(`<div class="panel">${tag(r.status)} ${tag(r.mode)} ${tag(r.commit_hash.slice(0,14))}<p>${esc(r.issue)}</p><h2>Ranked leads</h2>
+ ${list(r.findings,h=>row(esc(h.hypothesis),tag(h.origin+" · "+h.score)+" "+h.support.map(k=>btn(k,"cite",k)).join(" ")),"Insufficient evidence. Try an exact function name.")}
+ <p>Verified citations establish source text only. No tests ran.</p>
+ ${r.rejected.length?`<details><summary>Diagnostics</summary>${esc(r.rejected.join(" "))}</details>`:""}</div>
+ <div class="panel"><h2>Evidence trail</h2><div id="network"></div>${r.records.map(e=>`<article id="${e.evidence_id}">${row(tag(e.evidence_id)+" "+esc(e.symbol_id),esc(e.file_path+":"+e.start_line+"–"+e.end_line))}${block(e.source_excerpt)}</article>`).join("")}</div>
+ <div class="panel">${radar(r.affected.tests||[])}<hr><h2>Related changes</h2>${list(r.history,c=>row(esc(c.message),tag(c.hash.slice(0,8))),"No matching commits.")}<hr><h2>Verification steps</h2>${r.next_steps.map(esc).join(" ")}${r.patch?"<h2>Unverified proposal</h2>"+block(r.patch,"diff"):""}</div>`);
+    let nodes = [
+            ["Report", "issue"]
+        ],
+        edges = [];
+    r.findings.forEach((h, i) => {
+        let name = "Lead " + (i + 1);
+        nodes.push([name, "lead"]);
+        edges.push(["Report", name, "suggests"]);
+        for (let k of ["support", "contradicts"]) h[k].forEach(e => edges.push([name, e, k]));
+        if (h.origin === "model" && r.patch) {
+            nodes.push(["Patch", "patch"]);
+            edges.push([name, "Patch", "proposal"])
+        }
+    })
+    r.records.forEach(e => {
+        nodes.push([e.evidence_id, "source"], [e.symbol_id, "symbol"]);
+        edges.push([e.evidence_id, e.symbol_id, "cites"])
+    });
+    r.history.forEach(c => {
+        let label = c.hash.slice(0, 9);
+        nodes.push([label, "commit"]);
+        r.records.filter(e => c.files.includes(e.file_path)).forEach(e => edges.push([e.symbol_id, label, "file changed"]))
+    });
+    for (const t of r.affected.tests || []) {
+        nodes.push([t.path, "test"]);
+        edges.push([r.records[0].symbol_id, t.path, "related"])
+    }
+    draw(nodes, edges, k => {
+        if (/^E\d+$/.test(k)) $(k)?.scrollIntoView()
+    })
+}
+document.addEventListener("click", async e => {
+    const b = e.target.closest("[data-action]");
+    if (!b) return;
+    const {
+        action: a,
+        value: v
+    } = b.dataset;
+    if (a === "page") await show(v);
+    if (a === "add") $("add").click();
+    if (a === "fill") $("source").value = v;
+    if (a === "open") await init(v);
+    if (a === "index") await job("/repositories", {
+        source: v
+    });
+    if (a === "report") await report(v);
+    if (a === "cite") $(v).scrollIntoView();
+    if (a === "cancel") await api("/jobs/" + v, null, "DELETE");
+    if (a === "impact") await show("Blast radius", v);
+    if (a === "remove" && confirm("Delete this index, managed clone and saved reports? Original folders are untouched.")) {
+        await api("/repositories/" + v, null, "DELETE");
+        await init()
+    }
+});
+init();

@@ -1,0 +1,107 @@
+import time
+
+import pytest
+from alembic.command import upgrade
+from alembic.config import Config
+from fastapi.testclient import TestClient
+from git import Actor, Repo
+
+from backend.app.core.config import settings
+from backend.app.main import app
+
+
+@pytest.fixture
+def client():
+    upgrade(Config("alembic.ini"), "head")
+    with TestClient(app, base_url="http://localhost", headers={"X-CodeDetective": "1"}) as c:
+        yield c
+
+
+def wait(c, response):
+    assert response.status_code == 202, response.text
+    path = "/api/jobs/" + str(response.json()["job"])
+    for _ in range(100):
+        j = c.get(path).json()
+        if j["status"] not in ("running", "queued"):
+            assert j["status"] == "done", j
+            return j["result"]
+        time.sleep(0.05)
+    pytest.fail("Job stalled")
+
+
+def test_boundaries(client):
+    for source in [
+        "/etc",
+        "../",
+        "https://github.com/u/..",
+        "http://localhost",
+        "https://github.com/x/repo?foo",
+    ]:
+        assert client.post("/api/repositories", json={"source": source}).status_code == 400
+    assert (
+        client.get("/api/repositories", headers={"Origin": "https://example.org"}).status_code
+        == 403
+    )
+    assert client.get("/api/repositories", headers={"Host": "example.org"}).status_code == 400
+
+
+def test_cycle(client, tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "approved", [tmp_path])
+    path = tmp_path / "main.py"
+    path.write_text("def alpha(): return 1")
+
+    def load():
+        rid = wait(client, client.post("/api/repositories", json={"source": str(tmp_path)}))[
+            "repository"
+        ]
+        return f"/api/repositories/{rid}"
+
+    base = load()
+    assert load() == base
+    assert len(client.get(base + "/search?q=alpha").json()) == 2
+    report = wait(client, client.post(base + "/investigations", json={"issue": "alpha failure"}))
+    key = "/api/reports/" + str(report["investigation"])
+    data = client.get(key).json()
+    assert data["records"][0]["verification_status"] == "verified source"
+    assert data["status"] == "unverified"
+    path.write_text("def beta(): return 42")
+    assert load() == base
+    assert not client.get(base + "/search?q=alpha").json()
+    assert client.get(key).json() == data
+    assert client.delete(base).status_code == 200
+    assert client.get(key).status_code == 404
+    assert path.exists()
+
+
+def test_history(client, tmp_path, monkeypatch):
+    repo = Repo.init(tmp_path)
+    monkeypatch.setattr(settings, "approved", [tmp_path])
+    author = Actor("Demo", "demo@example.org")
+    f = tmp_path / "sample.py"
+    for i in range(2):
+        f.write_text(f"def price(): return {i}\n")
+        repo.index.add(["sample.py"])
+        repo.index.commit(f"change {i}", author=author, committer=author)
+    f.write_text("uncommitted")
+    rid = wait(client, client.post("/api/repositories", json={"source": str(tmp_path)}))[
+        "repository"
+    ]
+    data = client.get(f"/api/repositories/{rid}/history?path=sample.py").json()
+    assert len(data["commits"]) == 2
+    assert "+def price" in data["diff"]
+    assert data["changed_symbols"] == ["sample.price"]
+    assert "return 1" in data["blame"]
+    assert f.read_text() == "uncommitted"
+
+
+def test_navigator(client):
+    rid = wait(
+        client, client.post("/api/repositories", json={"source": "examples/buggy-demo-repository"})
+    )["repository"]
+    path = f"/api/repositories/{rid}"
+    roadmap = client.post(path + "/navigate", json={"issue": "discount_total percentage"}).json()
+    assert roadmap["reading"]
+    assert client.post(path + "/navigate", json={"issue": "http://localhost/"}).status_code == 400
+    impact = client.get(path + "/impact?target=pricing.discount_total").json()
+    assert "POST /orders" in impact["endpoints"]
+    assert impact["tests"][0]["path"] == "test_checkout.py"

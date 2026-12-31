@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CodeDetective · Workspace</title>
+<link rel="stylesheet" href="/vendor/bootstrap.min.css">
+<link rel="stylesheet" href="/vendor/github-dark.min.css">
+<link rel="stylesheet" href="/css/style.css">
+<script defer src="/vendor/lucide.min.js"></script>
+<script defer src="/vendor/cytoscape.min.js"></script>
+<script defer src="/vendor/chart.umd.min.js"></script>
+<script defer src="/vendor/highlight.min.js"></script>
+<script defer src="/js/main.js"></script>
+</head>
+<body>
+<aside>
+<div class="brand"><span><i data-lucide="scan-search"></i></span>CodeDetective</div>
+<nav id="nav"></nav>
+<footer><i data-lucide="shield-check"></i> Local workspace<small id="mode"></small></footer>
+</aside>
+<main>
+<header><i data-lucide="git-branch"></i><select aria-label="Repository" id="repo"></select><span id="revision"></span><button id="add"><i data-lucide="plus"></i> Import repository</button></header>
+<div id="notice" role="status" hidden></div>
+<div class="wrap"><div class="heading"><h1 id="title">Overview</h1><div id="tools"></div></div><section id="view"></section></div>
+</main>
+<dialog id="modal"><form id="importForm"><h2>Import repository</h2>
+<label for="source">Public GitHub URL or approved folder</label>
+<input id="source" required placeholder="https://github.com/owner/repo" list="folders"><datalist id="folders"></datalist>
+<p>Git imports use committed HEAD. Folder snapshots include eligible Python files only.</p>
+<div id="choices"></div>
+<div class="actions"><button type="button" id="close" class="secondary">Cancel</button><button>Index repository</button></div>
+</form></dialog>
+</body></html>

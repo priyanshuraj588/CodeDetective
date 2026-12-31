@@ -1,0 +1,18 @@
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="CD_", env_file=".env")
+    data: Path = Path("data")
+    approved: list[Path] = [Path("examples/buggy-demo-repository")]
+    max_bytes: int = 16_000_000
+    max_files: int = 3000
+    max_file: int = 300_000
+    model: str = "qwen2.5-coder:1.5b"
+    coverage: dict[str, Path] = {}
+    embeddings: Path | None = None
+
+
+settings = Settings()

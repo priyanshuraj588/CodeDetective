@@ -1,0 +1,131 @@
+import json
+import subprocess
+import sys
+from hashlib import sha256
+from pathlib import Path
+
+from sqlalchemy import text
+
+from ..analysis.ast_parser import parse
+from ..analysis.coverage_map import coverage_links
+from ..analysis.dependency_graph import resolve
+from ..database.connection import Commit, Dependency, File, Repository, Revision, Session, Symbol
+from .file_scanner import scan
+from .git_loader import git, history, location
+
+
+def digest(body):
+    return sha256(body.encode()).hexdigest()
+
+
+def analyze(path, body):
+    parsed = parse(path, body)
+    result = subprocess.run(
+        [
+            str(Path(sys.executable).with_name("ruff")),
+            "check",
+            "--no-cache",
+            "--isolated",
+            "--output-format=json",
+            "--stdin-filename",
+            path,
+            "-",
+        ],
+        check=False,
+        input=body,
+        text=True,
+        capture_output=True,
+        timeout=5,
+    )
+    if result.returncode > 1:
+        result.check_returncode()
+    parsed["lint"] = [
+        {"line": x["location"]["row"], "code": x["code"], "message": x["message"]}
+        for x in json.loads(result.stdout)[:30]
+    ]
+    return parsed
+
+
+def index(source, progress):
+    progress("Opening repository")
+    path, remote = location(source, True)
+    committed = remote or ((path / ".git").is_dir() and not (path / ".git").is_symlink())
+    head = (
+        git(path, "rev-parse", "--verify", "HEAD^{commit}").decode().strip() if committed else None
+    )
+    files = scan(path, committed, head, progress)
+    hashes = {k: digest(v) for k, v in files.items()}
+    head_id = head or "snapshot-" + digest(json.dumps(hashes, sort_keys=True))
+    commits = history(path, head)
+    with Session() as db:
+        repo = db.query(Repository).filter_by(source=source).first()
+        old = {f.path: f for f in db.query(File).filter_by(repo=repo.id)} if repo else {}
+        parsed = {}
+        for i, (name, body) in enumerate(files.items()):
+            if i % 10 == 0:
+                progress(f"Analyzing {i + 1}/{len(files)}")
+            parsed[name] = (
+                old[name].parsed
+                if name in old and old[name].digest == hashes[name]
+                else analyze(name, body)
+            )
+        nodes, edges = resolve(parsed.values())
+        coverage = coverage_links(source, head_id, files)
+        nodes = {
+            k: dict(
+                n,
+                covered_by=sorted(
+                    {
+                        test
+                        for line, tests in coverage.get(n["path"], {}).items()
+                        if n["start"] <= line <= n["end"]
+                        for test in tests
+                    }
+                ),
+            )
+            for k, n in nodes.items()
+        }
+        if len(nodes) != sum(len(p["nodes"]) for p in parsed.values()):
+            raise ValueError("Ambiguous Python module names")
+        progress("Saving graph and search index")
+        if not repo:
+            repo = Repository(source=source)
+            db.add(repo)
+            db.flush()
+        rid = repo.id
+        if repo.head != head_id:
+            db.add(Revision(repo=rid, head=head_id, manifest=hashes))
+        repo.head = head_id
+        repo.meta = {
+            "language": "Python",
+            "files": len(files),
+            "symbols": len(nodes),
+            "edges": len(edges),
+            "unresolved": sum(not e["resolved"] for e in edges),
+            "issues": sum(len(p["lint"]) for p in parsed.values()),
+        }
+        for cls in (Dependency, Commit, Symbol):
+            db.query(cls).filter_by(repo=rid).delete()
+        for name, f in old.items():
+            if hashes.get(name) != f.digest:
+                for n in f.parsed["nodes"]:
+                    db.execute(
+                        text("DELETE FROM chunks WHERE repo=:r AND name=:n"),
+                        {"r": rid, "n": n["id"]},
+                    )
+                db.delete(f)
+        for name, body in files.items():
+            if name in old and old[name].digest == hashes[name]:
+                continue
+            db.add(File(repo=rid, path=name, digest=hashes[name], body=body, parsed=parsed[name]))
+            lines = body.splitlines()
+            for n in parsed[name]["nodes"]:
+                db.execute(
+                    text("INSERT INTO chunks VALUES (:r,:n,:b)"),
+                    {"r": rid, "n": n["id"], "b": "\n".join(lines[n["start"] - 1 : n["end"]])},
+                )
+        db.add_all(Symbol(repo=rid, name=k, info=n) for k, n in nodes.items())
+        db.add_all(Dependency(repo=rid, info=e) for e in edges)
+        db.add_all(Commit(repo=rid, info=c) for c in commits)
+        db.commit()
+        return {"repository": rid}
