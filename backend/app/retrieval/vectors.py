@@ -48,11 +48,13 @@ def encoder(key):
 def rank(matrix, query):
     if not matrix:
         return []
-    if (
-        not query
-        or not all(math.isfinite(x) for x in query)
-        or any(len(row) != len(query) or not all(math.isfinite(x) for x in row) for row in matrix)
-    ):
+
+    # Inner product represents cosine similarity only for normalized vectors.
+    # Check dimensions and reject non-finite or distorted persisted values before FAISS.
+    def valid(row):
+        return len(row) == len(query) and math.isclose(math.sumprod(row, row), 1.0, abs_tol=1e-4)
+
+    if not valid(query) or not all(valid(row) for row in matrix):
         raise ValueError("Invalid local vectors")
     try:
         import faiss

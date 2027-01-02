@@ -135,9 +135,9 @@ def test_rank_invalid_and_tied(monkeypatch):
     monkeypatch.setitem(sys.modules, "faiss", None)
     assert vectors.rank([], []) == []
     assert vectors.rank([[0, 1], [1, 0], [1, 0]], [1, 0]) == [1, 2, 0]
-    for matrix in ([[float("nan")]], [[1, 2]]):
+    for matrix in ([[float("nan")]], [[1, 2]], [[20.0]], [[0.0]]):
         with pytest.raises(ValueError):
-            vectors.rank(matrix, [0])
+            vectors.rank(matrix, [1])
     with vectors.lock, pytest.raises(ValueError, match="capacity"):
         vectors.retrieve("query", [("a", "b")])
 

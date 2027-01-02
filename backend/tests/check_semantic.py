@@ -1,6 +1,8 @@
 """Opt-in CPU integration with installed FAISS and a trusted MiniLM snapshot."""
 
 import os
+import resource
+import time
 from pathlib import Path
 
 import numpy as np
@@ -43,7 +45,22 @@ def test_live_cpu_and_persistent_index(tmp_path, monkeypatch):
                 text("SELECT file,key,embedding FROM vectors ORDER BY file,key")
             ).all()
 
+    start = time.perf_counter()
     first = find()
+    cold = time.perf_counter() - start
+    model = vectors.encoder(vectors.model_key())
+    sample = ["delivery cost"]
+    a = model.encode(sample, normalize_embeddings=True)
+    b = model.encode(sample, normalize_embeddings=True)
+    assert a.shape == (1, 384)
+    np.testing.assert_allclose(np.linalg.norm(a, axis=1), 1.0, atol=1e-5)
+    np.testing.assert_allclose(a, b, atol=1e-6)
+    start = time.perf_counter()
+    assert find() == first
+    print(
+        f"CPU retrieval cold {cold:.3f}s, cached {time.perf_counter() - start:.3f}s, peak RSS {resource.getrusage(resource.RUSAGE_SELF).ru_maxrss} KiB"
+    )
+    del model
     assert len(first) == 2
     with Session.begin() as db:
         db.execute(

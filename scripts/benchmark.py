@@ -1,5 +1,6 @@
 """Run with .venv/bin/python -m scripts.benchmark from the project root."""
 
+import argparse
 import os
 import resource
 import statistics
@@ -17,7 +18,7 @@ def measure(fn, *args):
     return round((time.perf_counter() - start) * 1000, 2), result
 
 
-def run(storage):
+def run(storage, check=False):
     os.environ.update(CD_DATA=str(storage / "index"), CD_SANDBOX_ENABLED="false")
     from backend.app.agents.workflow import run as investigate
     from backend.app.analysis.dependency_graph import network
@@ -73,8 +74,24 @@ def run(storage):
             resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
             flush=True,
         )
+        if check and (
+            not all(rank == 1 for rank in ranks)
+            or cold > 250 * count
+            or warm > 150 * count
+            or change > 150 * count
+            or statistics.median(latency) > 25
+            or investigation > 500
+        ):
+            raise SystemExit(
+                f"{count} files exceeded the local smoke budget. Recheck on an idle host."
+            )
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--check", action="store_true", help="Check the documented authored workload budgets"
+    )
+    args = parser.parse_args()
     with tempfile.TemporaryDirectory() as root:
-        run(Path(root))
+        run(Path(root), args.check)
