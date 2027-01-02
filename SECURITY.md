@@ -26,6 +26,10 @@ Use a single worker. Approval consumption and execution use separate nonblocking
 
 Report issues privately to the maintainer. Use GitHub private vulnerability reporting if available. Otherwise request a private contact channel without disclosing exploit details publicly. Include the affected revision, observed impact and a minimal synthetic reproduction. Never submit private repositories, tokens, one-time codes or unredacted logs.
 
+## Server ownership
+
+One server holds an exclusive advisory lock per private data directory from startup reconciliation through job cancellation and cleanup at shutdown. Use local storage with Linux file locking. Avoid simultaneous upgrades. A rootless Docker create must return a full container ID before attachment. Uncertain create outcomes use the separate journal and label check. Crash recovery can still require manual inspection.
+
 ## Current data policy
 
-Source policy 3 masks literal values inside credential dictionaries. Older indexes require re-indexing. Reads check file digests and re-indexing can repair inconsistent bodies. Digests cannot authenticate a database against someone able to replace both data and digest. The application trusts the developer account and local model directory. Keep both private. The optional installer checks the model manifest, selects safetensors and keeps model loading offline. Python package versions are pinned but a full artifact hash lock remains open. Dependency audits cover public Python advisories only.
+Source policy 3 masks literal values inside credential dictionaries. Older indexes require re-indexing. Reads check file digests and re-indexing can repair inconsistent bodies. Digests cannot authenticate a database against someone able to replace both data and digest. The application trusts the developer account and local model directory. Keep both private. The optional installer checks the model manifest, selects safetensors and keeps model loading offline. Setup enforces SHA-256 wheel locks on Linux x86-64 CPython 3.13. Other core platforms use version pins. A matching digest cannot establish the safety of a dependency or verify an already installed environment. Dependency audits cover public Python advisories only.

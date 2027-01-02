@@ -40,3 +40,9 @@ The static review uses the leading verified location. Only matching pricing byte
 A call expression in the issue adds an exact-name ranking channel for non-module definitions. This lets a directly named function compete with its test when their excerpts are semantically close. See [ranking](methodology.md). The browser reads archived evidence first and separately lists recent sandbox trials with a matching baseline digest. A trial carries its operation, inputs through the fixed harness, source digest and observed output. A matching digest alone cannot bind a run to a specific investigation.
 
 Bisection builds a temporary bare Git repository with five deterministic commits using two verified blobs. The runner walks actual first-parent order in this linear history, checks both endpoints and tests midpoint revisions in new containers. It records the last passing and first failing IDs only for conclusive probes. Each probe validates the selected blob before selecting the pinned payload. No application or imported checkout is switched. On event stream loss the UI polls the existing job without replaying the original request.
+
+## Final review workflow
+
+The lifespan lock precedes interrupted-job recovery. Shutdown asks queued jobs to cancel and drains the serial worker before releasing the lock. Replay reads title and status from SQLite JSON, sanitizes before matching and paginates the summaries. Full report reads use the evidence projection shared with Markdown and JSON.
+
+The static pricing timeline materializes the pinned blobs in temporary bare Git storage. It caches bounded comparison results without creating a checkout or invoking the runner. For ordinary Git projects, only a validated first-parent interval yields a midpoint. Review alternatives cite saved evidence and use reverse dependency traversal for per-target reach. Static results never authorize execution.

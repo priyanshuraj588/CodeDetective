@@ -12,7 +12,7 @@ From the repository root run the following.
 ./scripts/run.sh
 ```
 
-Setup creates `.venv`, updates pip, setuptools and wheel, installs requirements-dev.txt (including requirements.txt), checks dependency consistency and applies Alembic migrations. Doctor checks Python, Git, SQLite FTS5, packages, migration state and optional services. Missing Ollama and Docker do not prevent deterministic analysis. The run script binds to [127.0.0.1 on port 8000](http://127.0.0.1:8000). Stop with Ctrl+C.
+Setup creates `.venv`, installs the 70 core and development pins, checks dependency consistency and applies Alembic migrations. CPython 3.13 on Debian x86-64 uses `scripts/manifests/core.lock` with binary-only hash checking. Other core environments use version pins. Use a fresh environment to verify artifact hashes. Doctor checks Python, Git, SQLite FTS5, packages, migration state and optional services. Missing Ollama and Docker do not prevent deterministic analysis. The run script binds to [127.0.0.1 on port 8000](http://127.0.0.1:8000). Stop with Ctrl+C.
 
 Use `source .venv/bin/activate` for interactive commands. VS Code defaults to .venv/bin/python. Select that interpreter manually if the editor has a previous selection. Run `./scripts/test.sh` for backend verification. The browser libraries are [vendored](../THIRD_PARTY_NOTICES.md).
 
@@ -124,15 +124,15 @@ This checks known advisories. It does not verify artifact hashes or cover the im
 
 ## Upgrade and troubleshooting
 
-Stop the previous instance before upgrading its database. Back up the complete private data directory while stopped. Run `./scripts/run.sh` to migrate through aa17 (indexes) and aa18 (vectors). Check `.venv/bin/alembic current` for aa18. Re-index repositories with legacy source policies. The previous file-based vector cache is ignored and retained. Use a separate empty CD_DATA directory for a clean trial. Never run two workers on a shared data directory.
+Stop the previous instance before upgrading its database. Back up the complete private data directory while stopped. Run `./scripts/run.sh` to migrate through aa17 (indexes) and aa18 (vectors). Check `.venv/bin/alembic current` for aa18. For each older repository select **Overview → Re-index** and check the filtering diagnostics, a known symbol and a caller. **Repositories → Delete** requires confirmation and also removes its saved investigations and managed clone. Deletion and re-indexing do not securely erase historical database pages, backups, caches or exports. The previous file-based vector cache is ignored and retained. Use a separate empty CD_DATA directory for a clean trial. The application now refuses a second worker for the same storage. A lock error means another process may still be active. Stop it normally or choose separate storage. Do not remove lock files.
 
-If port 8000 is busy, use `CD_PORT=8010 CD_DATA=data/trial ./scripts/run.sh` from the shell and open http://127.0.0.1:8010. If indexing fails, check available space, folder approval, parser complexity and size limits. Large directories can exceed the cooperative 180-second deadline. If inference fails, inspect report diagnostics and check the exact model tag with Ollama. An empty timeline for a plain folder is expected.
+If port 8000 is busy, use `CD_PORT=8010 CD_DATA=data/trial ./scripts/run.sh` from the shell and open http://127.0.0.1:8010. If indexing fails, check available space, folder approval, parser complexity and size limits. Large directories can exceed the cooperative 180-second deadline. If inference fails, inspect report diagnostics and check the exact model tag with Ollama. Plain folders have no commit timeline. The pricing walkthrough offers a separately labeled synthetic Git history.
 
 For a separately approved two-run check select **Compare baseline and pinned correction** in Sandbox. Issue the matching code with `.venv/bin/python -m backend.app.sandbox.approval --compare`. Review both cleanup states. A successful run tests only the bundled pricing input. A live rootless run confirmed the two expected outcomes and both removals.
 
 ## CPU semantic preview
 
-The optional setup requires a network connection, disk for a separate environment and a CPU-compatible x86-64 Linux installation. Review the scripts before running. The tested environment was installed incrementally using these package versions. The combined installer passed in a fresh project-local environment with previously downloaded wheels and a verified model snapshot. A fully cold-cache run remains unverified.
+The optional setup requires a network connection, disk for a separate environment and a CPU-compatible x86-64 Linux installation. Review the scripts before running. The optional installer also enforces `scripts/manifests/semantic.lock` with 27 pins including the CPU torch wheel. All 97 local artifact hashes were checked. Core setup and a semantic installation dry run used cached wheels. The updated semantic installer has not been tested against an empty download cache.
 
 ```bash
 ./scripts/setup-semantic.sh
@@ -152,3 +152,15 @@ CD_DATA=data/completion-demo CD_SANDBOX_ENABLED=true .venv/bin/python -m backend
 ```
 
 Use no flag for a baseline, `--compare` for the correction or `--counterfactual` for the fractional input. The code expires after 120 seconds. Enter it only in the local form and check the operation description before consenting. A new code replaces any older one. If cleanup fails, inspect the rootless daemon and the journal as described in [sandbox security](sandbox-security.md). Restart without opt-in to disable execution.
+
+## Reopen the isolated local demonstration
+
+After the optional CPU setup, use this environment to open the walkthrough on port 8000. Stop an existing server on that port first. The directory is created if missing. Keep it private. For the core-only path omit CD_RUNTIME and CD_EMBEDDINGS.
+
+```bash
+CD_DATA=data/final-demo CD_SANDBOX_ENABLED=false CD_RUNTIME=.venv-semantic \
+CD_EMBEDDINGS=data/minilm HF_HUB_OFFLINE=1 OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=1 \
+./scripts/run.sh
+```
+
+Start `./scripts/ollama.sh serve` separately if the project-local binary and model are installed. Refresh the dashboard after service changes.

@@ -40,13 +40,16 @@ Keep the service on loopback. Ordinary analysis endpoints have no user authentic
 ## Investigate the included example
 
 1. On an empty dashboard, click **Index folder** beside `examples/buggy-demo-repository`. This reads source files without running the example.
-2. Open **Investigate** and enter “Why does discount_total(200, 10) return 190 instead of 180?”.
+2. Follow **Pricing walkthrough** to open the source and dependency neighborhood, then **Investigate**. Keep local AI unchecked for a deterministic run. The demo pre-fills this query.
+
+   > Why does discount_total(200, 10) return 190 instead of 180? Identify the root cause, provide verified source evidence, analyze the blast radius and recommend a correction without modifying the original repository.
+
 3. Compare the calculation in `pricing.py` with the assertion in `test_checkout.py`. Subtracting 10 directly gives 190. A 10% discount on 200 subtracts 20.
 4. In **Blast radius**, trace `pricing.discount_total` through checkout to the order endpoint and the regression test.
-5. Compare the predicted outcomes in **Counterfactuals** and inspect the pinned diff in **Proof Before Patch**. The demo folder is a snapshot without Git commits. Git history needs an approved Git project.
-6. Open **Replay** to compare saved leads or download JSON and Markdown. Review the export for private data before sharing it.
+5. Compare the predicted outcomes in **Counterfactuals** and inspect the pinned diff in **Proof Before Patch**. Copy the test sketch for manual review. In **Git history**, inspect the separate five-commit synthetic fixture and its suggested midpoint. This static view requires no Docker. The demo folder itself has no Git commits.
+6. Open **Replay**, filter by title or #ID and compare two saved reports. Open a report to download JSON and Markdown. Review the export for private data before sharing it.
 
-![Evidence and alternative hypotheses](docs/screenshots/review.png)
+![Evidence and alternative hypotheses](docs/screenshots/live-review.png)
 
 [Review the correction](docs/screenshots/proof.png) · [Inspect the evidence graph](docs/screenshots/evidence.png)
 
@@ -80,7 +83,7 @@ On x86-64 Linux, run `./scripts/setup-semantic.sh` once to download the CPU depe
 
 **Disabled by default.** The Sandbox view reports rootless Docker availability, the approved image and resource limits. An explicit checkbox and a short-lived code from the local terminal authorize one selected pricing operation. Choose a baseline check, pinned correction, fractional input trial or bisection of a separate five-commit fixture. The comparison uses a second disposable container only after a reproduced failure and confirmed cleanup. Imported projects and model output cannot run.
 
-The demo should report a failed assertion with actual 190 and expected 180. Inspect the output, exit code, elapsed time and cleanup status in execution history. Docker shares the kernel. Keep the feature disabled unless you intend to use it on a trusted machine.
+The baseline check should report a failed assertion with actual 190 and expected 180. Inspect the output, exit code, elapsed time and cleanup status in execution history. Docker shares the kernel. Keep the feature disabled unless you intend to use it on a trusted machine.
 
 Read the [setup instructions](docs/setup.md#restricted-pricing-demo), [threat model](docs/sandbox-security.md) and [local review](docs/reviews/completion.md) before launching with `CD_SANDBOX_ENABLED=true ./scripts/preview.sh`.
 
@@ -139,12 +142,12 @@ Pull requests to main run the core checks, publish a coverage summary and audit 
 HF_HUB_OFFLINE=1 .venv-semantic/bin/pytest backend/tests/check_semantic.py
 ```
 
-The candidate verification run passed **122 tests at 95.31% statement coverage**. Two separate Chrome checks and two live CPU retrieval tests passed. A local Qwen investigation completed in 14.18 seconds. The approved rootless Docker comparison reproduced 190 and observed 180 after the correction. The fractional input yielded 199.9. Four probes identified the first failing fixture revision.
+The final local verification run passed **129 tests at 95.12% statement coverage**. Two separate Chrome checks and two live CPU retrieval tests passed. A local Qwen investigation completed in 23.04 seconds with six citations. An earlier separately approved rootless Docker comparison reproduced 190 and observed 180 after the correction. The fractional input yielded 199.9. Four probes identified the first failing fixture revision.
 
-On seven queries covering three upstream fixes in Requests and Flask, hybrid retrieval achieved 0.643 Recall@5, 0.643 MRR@5 and 4/7 top-one hits. Both ambiguous Requests queries missed the top five. [Benchmark methods and limitations](docs/benchmarks.md) · [Acceptance checklist](docs/reviews/completion.md).
+On seven queries covering three upstream fixes in Requests and Flask, hybrid retrieval achieved 0.643 Recall@5, 0.643 MRR@5 and 4/7 top-one hits. Median hybrid retrieval took 316.91 ms. Both ambiguous Requests queries missed the top five. [Benchmark methods and limitations](docs/benchmarks.md) · [Acceptance checklist](docs/reviews/completion.md).
 
 ## Limits and roadmap
 
-Python dispatch can hide dependencies. The history window covers up to 30 commits. Model claims remain hypotheses. GitHub import and issue retrieval lack live end-to-end verification in this review. Execution is restricted to pinned pricing examples. The host has soft clone budgets and no hard SQLite quota. Priorities include hard storage limits, broader defect benchmarks and assistive technology testing. Read the [roadmap](ROADMAP.md) and [contributing guide](CONTRIBUTING.md).
+Python dispatch can hide dependencies. The history window covers up to 30 commits. Model claims remain hypotheses. A read-only check indexed this public repository and loaded issue #8. Other projects can encounter GitHub limits. Execution is restricted to pinned pricing examples. The host has soft clone budgets and no hard SQLite quota. Priorities include hard storage limits, broader defect benchmarks and assistive technology testing. Read the [roadmap](ROADMAP.md) and [contributing guide](CONTRIBUTING.md).
 
 CodeDetective is available under the [MIT License](LICENSE). Vendored dependencies retain their own licenses.

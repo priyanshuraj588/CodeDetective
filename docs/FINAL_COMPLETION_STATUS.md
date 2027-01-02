@@ -1,11 +1,11 @@
 # Final completion checkpoint
 
-Target v1.0.0-rc.1 for local review on `feat/v1.0.0-final-completion`, based on synchronized `7661476`.
+**Local review ready · v1.0.0-rc.1** on `feat/v1.0.0-final-completion`. The starting branch was synchronized at `7661476` with 122 tests and 95.47% coverage.
 
-- [x] Baseline verified locally. 122 backend tests passed at 95.47% statement coverage.
-- [x] Existing explorer, graphs, replay, pricing comparisons and offline/semantic retrieval inspected.
-- [x] Enforce single-worker ownership, validate container IDs and lock 97 wheel pins. Clean core setup from cached wheels reached aa18. 126 tests passed at 95.11%. Both live semantic tests passed.
-- [x] Verified guided exploration, static Git review, predictions, evidence, replay filtering and exports. 129 tests passed at 95.21%. Two Chrome checks passed. Live Qwen produced six citations in 23.04 s.
-- [ ] Update issue evidence, release notes and local PR description.
+- [x] Enforce server ownership and Docker identity checks. Core setup with cached wheels reached aa18. All 97 wheel hashes matched local artifacts. A populated fixture retained its report after repeat migration.
+- [x] Verify static Git review, graph controls, alternatives, replay search, evidence, exports and guided pricing investigation. Local Qwen produced six citations in 23.04 seconds.
+- [x] Verify 129 tests in both environments. Core statement coverage was 95.12%. Two Chrome checks and two live MiniLM and FAISS checks passed. Ruff, Bandit, pip consistency and pinned Python advisory checks passed.
+- [x] Record [benchmarks](benchmarks.md), [screenshots](screenshots/), [consolidated PR and all 40 criteria](reviews/completion.md) and [release notes](releases/completion.md).
+- [ ] Outstanding for broader use are hard storage limits, separately authorized live runner recovery tests, cold-cache optional setup and larger independent evaluation.
 
-No new live Docker execution or publication authorized. Hard host quotas and disruptive recovery tests remain open. Next finish issue and publication documentation.
+Next review the local candidate and decide whether to authorize remote publication. No new live Docker execution, issue edits, push, merge, tag or release in this pass. [Reopen the local demonstration](setup.md#reopen-the-isolated-local-demonstration).

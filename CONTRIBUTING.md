@@ -43,3 +43,7 @@ Release maintainers should verify a clean checkout, review the destination and v
 With Chrome installed, run `.venv/bin/pytest backend/tests/check_workspace.py backend/tests/check_evidence_ui.py`. These optional tests use synthetic data and mock unavailable services. Use `.venv/bin/python -m scripts.benchmark` for the [offline benchmark](docs/benchmarks.md). Review all screenshots for personal data before staging them.
 
 Pull requests targeting main run the backend suite with a 91.18% statement coverage floor, Ruff, Bandit and a Python dependency audit. The audit maps the CPU build of torch to the upstream version. Run the [live semantic checks](docs/setup.md#cpu-semantic-preview) separately when changing retrieval. Keep model downloads and Docker execution out of the default test suite.
+
+## Dependency and performance checks
+
+Keep version pins and the corresponding [platform manifests](scripts/manifests/) in sync. Review each wheel against the upstream release digest, including the CPU-only torch build. Never relax hash checking to accommodate a missing artifact. Test a fresh environment and run `.venv/bin/python -m scripts.benchmark --check` on an idle machine. Report workload, hardware and variance when comparing changes. Follow the [acceptance checklist](docs/reviews/completion.md) and distinguish mock, static and live evidence.

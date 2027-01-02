@@ -56,3 +56,11 @@ History accepts only full revision IDs in the indexed file timeline. Omitting ba
 Search modes are `keyword`, `semantic` and the default `hybrid`. A missing encoder returns HTTP 400 for a semantic-only request. Hybrid keeps available channels. Health reports model configuration and FAISS installation, while the hit channels show actual participation. The named channel matches an explicit call expression. Source policy 3 requires a refresh of prior indexes.
 
 The counterfactual result includes prediction, comparison and after. Successful fixture bisection returns outcome `localized`, candidate, last_good and probes with individual revisions and cleanup. An unusable endpoint or infrastructure failure does not establish a candidate. Job streams expose progress and cancellation remains available through DELETE. The dashboard falls back to GET polling on stream loss.
+
+## Review navigation
+
+- `GET /api/repositories/{id}/replay` accepts `limit` (1–100, default 50), `offset` and optional `q`. Search uses only the sanitized 100-character title, status and report ID. Unfiltered responses include `X-Total-Count`.
+- File history accepts `base` and `revision` from indexed history. The optional `review_plan.midpoint` is a first-parent suggestion within 50 steps. Endpoints are user judgments and no code executes.
+- `GET /api/demo/history` accepts only revision IDs in the five-commit pricing fixture. Its temporary bare Git history is separate from imported projects.
+- Search results distinguish the full symbol digest from `displayed_content_hash` on the returned 2,500-character excerpt. Check `truncated` before comparing.
+- New report alternatives include a citation, target, static reach, suggested tests and prediction status. The Markdown export includes redaction and verification states, the proposal and a test sketch where available.

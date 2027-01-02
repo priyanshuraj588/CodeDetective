@@ -2,6 +2,8 @@
 
 ## [v1.0.0-rc.1](docs/releases/completion.md) · pending review
 
+- Enforce a single service per data directory and use full Docker create IDs for attached execution and cleanup. Interrupted creates require journal and label checks. Lock 97 dependency pins to wheel hashes on the tested platform.
+- Add a six-step pricing walkthrough, static Git interval review, relationship filters, per-alternative impact summaries and searchable replay. Check normalized vectors before ranking and report exact displayed search hashes.
 - Add source browsing, neighborhood graphs, impact classes, revision comparisons, static alternatives, replay comparison and Markdown downloads.
 - Add conditional vector persistence, history ranking and repository indexes. See [migration instructions](docs/setup.md#upgrade-and-troubleshooting).
 - Isolate ingestion parsers, check storage and journal restricted demo runs. Live checks covered the comparison, fractional input, fixture bisection, timeout and reconciliation of an unstarted container.
