@@ -5,9 +5,7 @@ cd "$(dirname "$0")/.."
 umask 077
 python3 -m venv .venv-semantic
 pip=.venv-semantic/bin/pip
-"$pip" install --only-binary=:all: -r requirements-dev.txt
-"$pip" install --only-binary=:all: --no-deps --index-url https://download.pytorch.org/whl/cpu 'torch==2.16.0+cpu'
-"$pip" install --only-binary=:all: -r requirements-semantic.txt -c requirements.txt
+"$pip" install --only-binary=:all: --require-hashes -r scripts/manifests/core.lock -r scripts/manifests/semantic.lock
 "$pip" check
 mkdir -p data/minilm
 manifest="$PWD/scripts/manifests/minilm.sha256"

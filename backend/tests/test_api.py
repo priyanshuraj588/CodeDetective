@@ -227,7 +227,7 @@ def test_sandbox_cancel_inflight(client, monkeypatch):
 
     def mock_docker(args, **options):
         if args[0] == "create":
-            return 0, b""
+            return 0, b"a" * 64
         if args[0] == "start":
             entered.set()
             for _ in range(200):
@@ -707,3 +707,8 @@ def test_indexed_directive_cannot_authorize_or_claim_execution(client, monkeypat
     assert report["rejected"] and report["mode"] == "deterministic"
     assert not report["test_outputs"] and not report["patch"]
     assert not any(f["origin"] == "model" for f in report["findings"])
+
+
+def test_second_server_cannot_interrupt_active_worker(client):
+    with pytest.raises(BlockingIOError), TestClient(app):
+        pytest.fail("Second worker entered lifespan")

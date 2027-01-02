@@ -14,17 +14,24 @@ os.environ["LANGSMITH_TRACING"] = "false"
 os.environ["LANGCHAIN_TRACING_V2"] = "false"
 from .api.routes import router
 from .api.sandbox import router as sandbox_router
+from .sandbox.approval import exclusive
 from .sandbox.executor import reconcile
+from .services.job_manager import drain
 
 
 @asynccontextmanager
 async def lifespan(app):
-    app.state.cleanup_ok = reconcile()
-    with Session.begin() as db:
-        db.query(Job).filter(Job.status.in_(["running", "queued"])).update(
-            {"status": "interrupted"}
-        )
-    yield
+    # A second process must never mark a live worker's jobs interrupted.
+    with exclusive("server.lock"):
+        app.state.cleanup_ok = reconcile()
+        with Session.begin() as db:
+            db.query(Job).filter(Job.status.in_(["running", "queued"])).update(
+                {"status": "interrupted"}
+            )
+        try:
+            yield
+        finally:
+            drain()
 
 
 app = FastAPI(title="CodeDetective", lifespan=lifespan, docs_url=None, redoc_url=None)

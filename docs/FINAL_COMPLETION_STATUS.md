@@ -1,10 +1,11 @@
-# Completion checkpoint
+# Final completion checkpoint
 
-Candidate v1.0.0-rc.1 on branch feat/v1.0.0-project-completion. Published baseline e0d8aa1. The previous checkpoint 171add8 passed 93 tests at 91.06% on rerun.
+Target v1.0.0-rc.1 for local review on `feat/v1.0.0-final-completion`, based on synchronized `7661476`.
 
-- e62c15b added approved pricing interventions and bounded Git bisection. Live Docker comparison, fractional input, four bisection probes, timeout and journal recovery passed.
-- 27c27fb added verified MiniLM and FAISS, public defect evaluation, snapshot integrity checks, policy 3, retrieval controls and progress recovery.
-- 2ea3159 exercises indexed prompt injection and rejection of unsupported execution claims. The optional installer passed with cached artifacts in a fresh environment.
-- 122 backend tests passed at 95.31% coverage. Two Chrome and two live semantic checks passed. Ruff, Bandit medium/high, pip consistency and Python advisory checks passed. Live Qwen completed in 14.18 seconds.
-- Preview on http://127.0.0.1:8010 uses data/completion-demo. Port 8000 was left running. Start with `./scripts/preview.sh`. The reviewed session used CD_SANDBOX_ENABLED=true with separate codes. No imported code ran.
-- For local evaluation only. Next verify cold-cache setup and hard resource controls, seek separate approval for disruptive tests and expand the two ambiguous benchmark misses. See [review](reviews/completion.md), [benchmark](benchmarks.md) and [notes](releases/completion.md). Merge, tagging and formal release require separate approval.
+- [x] Baseline verified locally. 122 backend tests passed at 95.47% statement coverage.
+- [x] Existing explorer, graphs, replay, pricing comparisons and offline/semantic retrieval inspected.
+- [x] Enforce single-worker ownership, validate container IDs and lock 97 wheel pins. Clean core setup from cached wheels reached aa18. 126 tests passed at 95.11%. Both live semantic tests passed.
+- [ ] Complete review and replay usability, verify browser workflows and rerun benchmarks.
+- [ ] Update issue evidence, release notes and local PR description.
+
+No new live Docker execution or publication authorized. Hard host quotas and disruptive recovery tests remain open. Next verify report navigation and historical comparisons.

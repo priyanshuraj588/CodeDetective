@@ -34,7 +34,7 @@ def sandbox(tmp_path, monkeypatch):
             case "image":
                 return 0, json.dumps([policy.IMAGE]).encode()
             case "create":
-                return 0, b"id"
+                return 0, args[2].split("-")[-1].encode() * 2
             case "start":
                 return 1, b"Policy verified: mock\ntoken=fake-value\nFAIL: pricing regression"
             case "rm":
@@ -147,6 +147,8 @@ def test_execution(sandbox):
     assert "fake-value" not in result["output"]
     assert result["cleanup"] == "confirmed"
     start = sandbox.call_args_list[-2]
+    assert result["execution_id"] == sandbox.call_args_list[-3].args[0][2]
+    assert len(start.args[0][-1]) == 64
     assert start.kwargs["stdin"] == policy.payload()
     assert start.kwargs["timeout"] == 15 and start.kwargs["limit"] == 16384
     assert sandbox.call_args.args[0] == ["rm", "--force", start.args[0][-1]]
@@ -165,7 +167,7 @@ def test_stop_and_cleanup(sandbox, error, outcome):
     sandbox.side_effect = [
         (0, json.dumps(INFO)),
         (0, json.dumps([policy.IMAGE])),
-        (0, b"id"),
+        (0, b"a" * 64),
         error,
         (1, b""),
         (0, b""),
@@ -299,3 +301,21 @@ def test_fractional_is_bound_and_checked(sandbox):
     assert result["after"]["source_hash"] == policy.DIGEST
     assert b"discount_total(200,0.1)" in policy.payload(fractional=True)
     assert b"discount_total(200,0.1)" not in policy.payload()
+
+
+def test_create_collision_does_not_remove_foreign_container(sandbox):
+    engine = sandbox.side_effect
+
+    def collision(args, **kwargs):
+        if args[0] == "create":
+            return 1, b"conflict"
+        if args[0] == "ps":
+            name = (settings.data / ".active-demo").read_text()
+            return 0, f"{'b' * 64} {name} unrelated".encode()
+        return engine(args, **kwargs)
+
+    sandbox.side_effect = collision
+    result = executor.authorize(approval.issue())(Mock())
+    assert result["cleanup"] == "unconfirmed" and result["outcome"] == "error"
+    assert all(call.args[0][0] not in ("start", "rm") for call in sandbox.call_args_list)
+    assert (settings.data / ".active-demo").exists()

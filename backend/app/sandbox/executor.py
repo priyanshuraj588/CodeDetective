@@ -111,6 +111,8 @@ def recover():
     journal = settings.data / ".active-demo"
     if not journal.exists():
         return True
+    if journal.is_symlink() or journal.stat().st_size > 64:
+        return False
     name = journal.read_text()
     if not re.fullmatch(r"codedetective-[a-f0-9]{32}", name):
         return False
@@ -118,6 +120,7 @@ def recover():
         [
             "ps",
             "-a",
+            "--no-trunc",
             "--filter",
             f"name=^/{name}$",
             "--format",
@@ -219,7 +222,9 @@ def _execute(progress, fixed=False, fractional=False):
     if fixed:
         result.update(source_hash=FIXED_DIGEST, operation="pricing-correction")
     name, args = plan()
-    created = False
+    journalled = False
+    container_id = None
+    result["execution_id"] = name
     try:
         progress("Checking rootless Docker and pinned image")
         state = status()
@@ -229,15 +234,19 @@ def _execute(progress, fixed=False, fractional=False):
         script = payload(fixed, fractional)
         progress("Creating disposable container")
         journal = settings.data / ".active-demo"
-        journal.write_text(name)
-        created = True
-        code, _ = docker(args, check=progress.checkpoint)
-        if code:
+        with journal.open("x") as stream:
+            stream.write(name)
+            stream.flush()
+            os.fsync(stream.fileno())
+        journalled = True
+        code, raw_id = docker(args, check=progress.checkpoint)
+        if code or not re.fullmatch(rb"[0-9a-f]{64}", raw_id.strip()):
             result["output"] = "Could not create restricted container"
             return result
+        container_id = raw_id.strip().decode("ascii")
         progress("Checking isolation and running pricing regression")
         code, out = docker(
-            ["start", "--attach", "--interactive", name],
+            ["start", "--attach", "--interactive", container_id],
             stdin=script,
             timeout=LIMITS["seconds"],
             limit=LIMITS["output_bytes"],
@@ -262,8 +271,13 @@ def _execute(progress, fixed=False, fractional=False):
     except (ValueError, OSError):
         result["output"] = "Sandbox unavailable or demo integrity check failed"
     finally:
-        if created:
-            result["cleanup"] = "confirmed" if cleanup(name) else "unconfirmed"
+        if journalled:
+            # Name collisions and interrupted creates require a positive ownership check.
+            try:
+                removed = cleanup(container_id) if container_id else recover()
+            except ERRORS:
+                removed = False
+            result["cleanup"] = "confirmed" if removed else "unconfirmed"
             if result["cleanup"] == "unconfirmed":
                 result["container"] = name
             else:
