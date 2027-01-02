@@ -36,7 +36,7 @@ Review the [security boundary](../sandbox-security.md), [real screenshots](../sc
 
 ## Acceptance criteria by issue
 
-All ten issues were open when checked. The columns follow the four checkboxes of each [original issue](../issues.md) in order. These are progress summaries for review. No issue state changes are proposed automatically.
+All ten issues were open at the initial review. See GitHub for current states. The columns follow the four checkboxes of each [original issue](../issues.md) in order. These are progress summaries for review. No issue state changes are proposed automatically.
 
 - **V** means implemented and verified with direct evidence, automated tests or document inspection.
 - **M** means implemented and mock-tested for the current path.
@@ -52,10 +52,10 @@ All ten issues were open when checked. The columns follow the four checkboxes of
 | #4 Bisection | R | R | R | V | Five deterministic Git revisions and bounded approved probes only. Endpoints and inconclusive outcomes are checked. No arbitrary revision execution or general skip handling. Static comparisons preserve HEAD and worktree. |
 | #5 Embeddings | V | V | V | V | Pinned CPU stack, shape, normalization, repeatability, real cache reuse and source invalidation passed. Model changes and unavailable paths have synthetic coverage. See [measurements](../benchmarks.md). |
 | #6 FAISS | V | V | V | V | Live NumPy comparison and ties passed. Empty, cross-repository and missing FAISS cases use controlled tests. Ranking changes, versions, tolerances and timings are documented. |
-| #7 Benchmark | V | V | V | V | Seven queries on three checked pre-fix archives include license, revision and expected symbols. No upstream tests ran. Results are local and the sample is small. |
+| #7 Benchmark | V | V | D | V | The published comparison includes keyword, semantic and hybrid modes. A separate graph-only measurement remains deferred. Seven queries on three checked pre-fix archives include license, revision and expected symbols. No upstream tests ran. Results are local and the sample is small. |
 | #8 Hardening | V | R | V | V | Trust boundaries, reporting process, parser limits, redaction, origin and path tests are documented. Git transfer and storage monitoring remain sampled. No secure erasure claim. |
 | #9 Performance | R | V | R | V | Authored 5 and 100 file cases include peak RSS, indexing, retrieval and graph construction. The smoke check passed. Large workloads, full graph response profiling and controlled repeated comparisons remain deferred. |
-| #10 Frontend | V | V | V | V | Browser checks cover empty and interrupted states, filters, tabular alternatives, keyboard search, responsive navigation, unavailable models and exports. A formal accessibility audit remains deferred. |
+| #10 Frontend | R | V | V | V | Browser checks cover empty and interrupted states, filters, a bounded relationship list, keyboard search, responsive navigation, unavailable models and exports. Accessible table semantics and assistive technology testing remain outstanding. |
 
 ## Publication decision
 
