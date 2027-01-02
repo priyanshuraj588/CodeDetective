@@ -8,4 +8,4 @@
 - [x] Record [benchmarks](benchmarks.md), [screenshots](screenshots/), [consolidated PR and all 40 criteria](reviews/completion.md) and [release notes](releases/completion.md).
 - [ ] Outstanding for broader use are hard storage limits, separately authorized live runner recovery tests, cold-cache optional setup and larger independent evaluation.
 
-Next review the local candidate and decide whether to authorize remote publication. No new live Docker execution, issue edits, push, merge, tag or release in this pass. [Reopen the local demonstration](setup.md#reopen-the-isolated-local-demonstration).
+The publication rerun passed 129 tests with 95.22% coverage. No additional Docker execution took place. [Reopen the local demonstration](setup.md#reopen-the-isolated-local-demonstration).

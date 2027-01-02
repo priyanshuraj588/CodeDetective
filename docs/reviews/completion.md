@@ -10,7 +10,7 @@ The implementation connects source browsing and static impact analysis with mode
 
 | Criterion | Result and evidence |
 |---|---|
-| Backend | 129 passed in each environment with 95.12% statement coverage in .venv. The starting branch at 7661476 passed 122 at 95.47%. |
+| Backend | 129 passed in each environment with 95.12% statement coverage in .venv. The publication rerun passed 129 with 95.22%. The starting branch at 7661476 passed 122 at 95.47%. |
 | Browser | Two additional Chrome tests passed, including interrupted events with a single submission, keyboard search, graph rendering, history, comparison and exports. |
 | Responsive interface | Navigation and overflow checks at widths 1440, 1280, 820 and 390 passed. Live semantic search and report history were also exercised at these widths. No full accessibility certification. |
 | Local AI | Qwen2.5-Coder 1.5B returned a validated proposal with six records in 23.04 s. Citation checks establish source provenance only. |
@@ -21,7 +21,7 @@ The implementation connects source browsing and static impact analysis with mode
 | Security | Ruff and formatting passed. Bandit at medium and high severity reported no findings. pip check passed in both environments. pip-audit reported no known advisories for the development list including runtime pins and the optional list using upstream torch 2.16.0 for its CPU build. OS, browser libraries and container images were outside this audit. |
 | Migrations | Fresh schema and populated 5f3cbd34d74b to aa18 upgrade, repeated upgrade, SQLite integrity and preview foreign-key checks passed. |
 | Benchmarks | [Seven public defect queries](../benchmarks.md#public-defect-evaluation) evaluated all three modes. Reproduction requires pinned source archives. |
-| Publication | Candidate for branch review. Merge, tagging and formal release require separate approval. |
+| Publication | Restricted pre-release. See GitHub Actions and the release page for the published revision. |
 
 ## Remaining gates by issue
 

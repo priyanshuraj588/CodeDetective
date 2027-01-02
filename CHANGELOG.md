@@ -1,6 +1,6 @@
 # Changelog
 
-## [v1.0.0-rc.1](docs/releases/completion.md) · pending review
+## [v1.0.0-rc.1](docs/releases/completion.md) · restricted release candidate
 
 - Enforce a single service per data directory and use full Docker create IDs for attached execution and cleanup. Interrupted creates require journal and label checks. Lock 97 dependency pins to wheel hashes on the tested platform.
 - Add a six-step pricing walkthrough, static Git interval review, relationship filters, per-alternative impact summaries and searchable replay. Check normalized vectors before ranking and report exact displayed search hashes.

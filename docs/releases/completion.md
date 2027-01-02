@@ -1,6 +1,6 @@
 # CodeDetective · v1.0.0-rc.1
 
-Release candidate for local evaluation based on v0.2.0. This version is pending review.
+Release candidate for local evaluation based on v0.2.0. Suitable for portfolio demonstrations on a trusted local machine. Execution is restricted.
 
 ## Changes
 
@@ -22,4 +22,4 @@ Use [setup and migration](../setup.md) before upgrading. Re-indexing does not se
 
 Hybrid retrieval achieved 0.6429 mean Recall@5 and 0.6429 MRR@5 with 316.91 ms median retrieval time. Four of seven queries ranked a relevant result first. Both ambiguous Requests queries missed the top five. These seven queries cover only three fixes.
 
-The core suite passed 129 tests with 95.12% coverage. Two Chrome and two real semantic checks also passed. See the [acceptance record](../reviews/completion.md) and [benchmark](../benchmarks.md). Hard host quotas, daemon-loss testing, cold-cache setup verification and broad accessibility testing remain open. This build is intended for local evaluation with trusted machine access. Current Docker identity checks have mock coverage only. The sandbox defaults to disabled and never executes imported projects or model-generated commands. No new live Docker run was performed during final verification.
+The core suite passed 129 tests with 95.22% coverage. Two Chrome and two real semantic checks also passed. See the [acceptance record](../reviews/completion.md) and [benchmark](../benchmarks.md). Hard host quotas, daemon-loss testing, cold-cache setup verification and broad accessibility testing remain open. This build is intended for local evaluation with trusted machine access. Current Docker identity checks have mock coverage only. The sandbox defaults to disabled and never executes imported projects or model-generated commands. No new live Docker run was performed during final verification.

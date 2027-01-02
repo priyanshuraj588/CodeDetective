@@ -142,7 +142,7 @@ Pull requests to main run the core checks, publish a coverage summary and audit 
 HF_HUB_OFFLINE=1 .venv-semantic/bin/pytest backend/tests/check_semantic.py
 ```
 
-The final local verification run passed **129 tests at 95.12% statement coverage**. Two separate Chrome checks and two live CPU retrieval tests passed. A local Qwen investigation completed in 23.04 seconds with six citations. An earlier separately approved rootless Docker comparison reproduced 190 and observed 180 after the correction. The fractional input yielded 199.9. Four probes identified the first failing fixture revision.
+The final local verification run passed **129 tests at 95.22% statement coverage**. Two separate Chrome checks and two live CPU retrieval tests passed. A local Qwen investigation completed in 23.04 seconds with six citations. An earlier separately approved rootless Docker comparison reproduced 190 and observed 180 after the correction. The fractional input yielded 199.9. Four probes identified the first failing fixture revision.
 
 On seven queries covering three upstream fixes in Requests and Flask, hybrid retrieval achieved 0.643 Recall@5, 0.643 MRR@5 and 4/7 top-one hits. Median hybrid retrieval took 316.91 ms. Both ambiguous Requests queries missed the top five. [Benchmark methods and limitations](docs/benchmarks.md) · [Acceptance checklist](docs/reviews/completion.md).
 
