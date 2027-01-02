@@ -56,7 +56,7 @@ def _submit(kind, fn, *args):
                     "timeout": "timeout",
                     "cancelled": "cancelled",
                     "output_limit": "output_limit",
-                }.get(result["outcome"], "done")
+                }.get(result.get("after", result)["outcome"], "done")
             save(state, result)
         except NoEligibleFiles as exc:
             save(
@@ -87,3 +87,14 @@ def request_cancel(jid):
         if event:
             event.set()
         return event is not None
+
+
+def drain():
+    """Cancel queued work and wait for the serial worker's cleanup before unlocking."""
+    with lock:
+        for event in pending.values():
+            event.set()
+        if not pending:
+            return
+        barrier = pool.submit(lambda: None)
+    barrier.result()

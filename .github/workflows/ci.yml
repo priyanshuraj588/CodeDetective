@@ -1,14 +1,41 @@
 name: Python
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
 permissions:
   contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CD_SANDBOX_ENABLED: "false"
+      HF_HUB_OFFLINE: "1"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.13'
-      - run: scripts/setup.sh
-      - run: scripts/test.sh
+      - name: Install dependencies and migrate SQLite
+        run: ./scripts/setup.sh
+      - name: Check repository lint and formatting
+        run: |
+          .venv/bin/ruff check .
+          .venv/bin/ruff format --check .
+      - name: Run Bandit and backend tests with coverage
+        run: ./scripts/test.sh
+      - name: Summarize statement coverage
+        run: .venv/bin/coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY"
+      - name: Audit pinned Python dependencies
+        run: |
+          python -m venv "$RUNNER_TEMP/audit"
+          "$RUNNER_TEMP/audit/bin/pip" install pip-audit==2.10.1
+          # Map the CPU build suffix to the upstream PyPI advisory version.
+          sed 's/^torch==\([0-9.]*\)+cpu$/torch==\1/' requirements-semantic.txt > "$RUNNER_TEMP/semantic.txt"
+          "$RUNNER_TEMP/audit/bin/pip-audit" --no-deps --disable-pip -r requirements-dev.txt -r "$RUNNER_TEMP/semantic.txt"

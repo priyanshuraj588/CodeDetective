@@ -93,6 +93,8 @@ def impact(nodes, edges, target, depth, commits):
         key=lambda x: -x["score"],
     )
     return {
+        "classification": "broad" if len(affected) >= 10 else "linked" if affected else "local",
+        "files": sorted(changed | {n["path"] for n in affected}),
         "affected": affected,
         "tests": tests,
         "endpoints": [r for n in affected for r in n.get("routes", [])],

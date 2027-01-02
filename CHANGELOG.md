@@ -1,5 +1,15 @@
 # Changelog
 
+## [v1.0.0-rc.1](docs/releases/completion.md) · restricted release candidate
+
+- Enforce a single service per data directory and use full Docker create IDs for attached execution and cleanup. Interrupted creates require journal and label checks. Lock 97 dependency pins to wheel hashes on the tested platform.
+- Add a six-step pricing walkthrough, static Git interval review, relationship filters, per-alternative impact summaries and searchable replay. Check normalized vectors before ranking and report exact displayed search hashes.
+- Add source browsing, neighborhood graphs, impact classes, revision comparisons, static alternatives, replay comparison and Markdown downloads.
+- Add conditional vector persistence, history ranking and repository indexes. See [migration instructions](docs/setup.md#upgrade-and-troubleshooting).
+- Isolate ingestion parsers, check storage and journal restricted demo runs. Live checks covered the comparison, fractional input, fixture bisection, timeout and reconciliation of an unstarted container.
+- Add CPU semantic setup, model content invalidation, retrieval mode selection, call-name ranking and a reproducible public defect benchmark.
+- Require re-indexing under source policy 3. Verify snapshot digests on reads and fall back to job polling after interrupted progress streams.
+
 ## 0.2.0 — Security hardening and restricted test sandbox (restricted pre-release)
 
 - Added a disabled-by-default, rootless Docker pricing check for a single verified demo source file. Added per-run local authorization, resource checks, cleanup and execution history.

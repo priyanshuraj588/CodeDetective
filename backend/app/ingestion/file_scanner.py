@@ -5,10 +5,10 @@ from pathlib import Path
 
 from pathspec import GitIgnoreSpec
 
+from ..analysis.worker import isolate
 from ..core.config import settings
 from ..core.security import approved_directory, redact, valid_path
 from .git_loader import git
-from .source_security import sanitize_source
 
 SKIP = {
     ".git",
@@ -83,7 +83,16 @@ def scan(root, remote, head, check, diagnostics=None):
                     note(path, "linked or unsafe path")
         else:
             root_dir = approved_directory(root)
+            visited = 0
             for folder, dirs, names, fd in os.fwalk(root_dir, follow_symlinks=False):
+                visited += 1 + len(names)
+                if (
+                    visited > limits.max_files * 20
+                    or len(Path(folder).relative_to(root_dir).parts) > 64
+                ):
+                    raise ValueError("Directory traversal budget")
+                if visited % 50 == 0 and hasattr(check, "checkpoint"):
+                    check.checkpoint()
                 dirs[:] = [d for d in dirs if safe(d)] if "pyvenv.cfg" not in names else []
                 if "pyvenv.cfg" in names:
                     continue
@@ -143,7 +152,7 @@ def scan(root, remote, head, check, diagnostics=None):
         elif not body.strip():
             note(path, "empty source")
         else:
-            clean = sanitize_source(body, exclude_isolated=True)
+            clean = isolate("scan", str(path), body)
             if clean is None:
                 note(path, "isolated credential or unsafe source")
                 continue

@@ -1,14 +1,16 @@
 import json
 import os
+import shutil
 import sys
 from hashlib import sha256
 from pathlib import Path
 
 from sqlalchemy import text
 
-from ..analysis.ast_parser import parse
 from ..analysis.coverage_map import coverage_links
 from ..analysis.dependency_graph import resolve
+from ..analysis.worker import isolate
+from ..core.config import settings
 from ..core.process import bounded
 from ..database.connection import Commit, Dependency, File, Repository, Revision, Session, Symbol
 from .file_scanner import scan
@@ -21,7 +23,7 @@ def digest(body):
 
 
 def analyze(path, body):
-    parsed = parse(path, body)
+    parsed = isolate("parse", path, body)
     code, output = bounded(
         [
             str(Path(sys.executable).with_name("ruff")),
@@ -47,6 +49,8 @@ def analyze(path, body):
 
 
 def index(source, progress):
+    if shutil.disk_usage(settings.data).free < settings.disk_reserve:
+        raise ValueError("Low disk space")
     progress("Opening repository")
     path, remote = location(source, True, getattr(progress, "checkpoint", None))
     committed = remote or ((path / ".git").is_dir() and not (path / ".git").is_symlink())
@@ -61,15 +65,18 @@ def index(source, progress):
     with Session() as db:
         repo = db.query(Repository).filter_by(source=source).first()
         old = {f.path: f for f in db.query(File).filter_by(repo=repo.id)} if repo else {}
+        unchanged = {
+            name
+            for name, f in old.items()
+            if hashes.get(name) == f.digest
+            and f.body == files.get(name)
+            and repo.meta.get("source_policy") == POLICY_VERSION
+        }
         parsed = {}
         for i, (name, body) in enumerate(files.items()):
             if i % 10 == 0:
                 progress(f"Analyzing {i + 1}/{len(files)}")
-            parsed[name] = (
-                old[name].parsed
-                if name in old and old[name].digest == hashes[name]
-                else analyze(name, body)
-            )
+            parsed[name] = old[name].parsed if name in unchanged else analyze(name, body)
             parsed[name]["redacted_lines"] = [
                 j for j, line in enumerate(body.splitlines(), 1) if MARKER in line
             ]
@@ -115,7 +122,7 @@ def index(source, progress):
         for cls in (Dependency, Commit, Symbol):
             db.query(cls).filter_by(repo=rid).delete()
         for name, f in old.items():
-            if hashes.get(name) != f.digest:
+            if name not in unchanged:
                 for n in f.parsed["nodes"]:
                     db.execute(
                         text("DELETE FROM chunks WHERE repo=:r AND name=:n"),
@@ -123,7 +130,7 @@ def index(source, progress):
                     )
                 db.delete(f)
         for name, body in files.items():
-            if name in old and old[name].digest == hashes[name]:
+            if name in unchanged:
                 continue
             db.add(File(repo=rid, path=name, digest=hashes[name], body=body, parsed=parsed[name]))
             lines = body.splitlines()
@@ -135,5 +142,7 @@ def index(source, progress):
         db.add_all(Symbol(repo=rid, name=k, info=n) for k, n in nodes.items())
         db.add_all(Dependency(repo=rid, info=e) for e in edges)
         db.add_all(Commit(repo=rid, info=c) for c in commits)
+        if hasattr(progress, "checkpoint"):
+            progress.checkpoint()
         db.commit()
         return {"repository": rid}

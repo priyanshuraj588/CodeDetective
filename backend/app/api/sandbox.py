@@ -15,7 +15,9 @@ DB = Depends(session)
 
 
 class Approval(BaseModel, extra="forbid", strict=True):
-    operation: Literal["pricing-regression"]
+    operation: Literal[
+        "pricing-regression", "pricing-comparison", "pricing-bisect", "pricing-counterfactual"
+    ]
     approved: bool
     code: str = Field(pattern=r"^[A-Za-z0-9_-]{32}$", repr=False)
 
@@ -28,7 +30,7 @@ def start(data: Approval, request: Request):
     if not settings.sandbox_enabled or not data.approved or not request.headers.get("origin"):
         raise HTTPException(403, "Explicit local approval required")
     try:
-        task = authorize(data.code)
+        task = authorize(data.code, data.operation)
     except PermissionError as exc:
         raise HTTPException(403, "Invalid or expired approval") from exc
     try:

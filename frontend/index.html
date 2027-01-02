@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CodeDetective · Workspace</title>
+<link rel="icon" href="/favicon.svg">
 <link rel="stylesheet" href="/vendor/bootstrap.min.css">
 <link rel="stylesheet" href="/vendor/github-dark.min.css">
 <link rel="stylesheet" href="/css/style.css">
@@ -11,6 +12,7 @@
 <script defer src="/vendor/chart.umd.min.js"></script>
 <script defer src="/vendor/highlight.min.js"></script>
 <script defer src="/js/sandbox.js"></script>
+<script defer src="/js/workspace.js"></script>
 <script defer src="/js/main.js"></script>
 </head>
 <body>
@@ -20,7 +22,7 @@
 <footer><i data-lucide="shield-check"></i> Local workspace<small id="mode"></small></footer>
 </aside>
 <main>
-<header><i data-lucide="git-branch"></i><select aria-label="Repository" id="repo"></select><span id="revision"></span><button id="add"><i data-lucide="plus"></i> Import repository</button></header>
+<header><button class="secondary" id="menu" aria-label="Toggle navigation" title="Toggle navigation"><i data-lucide="panel-left"></i></button><i data-lucide="git-branch"></i><select aria-label="Repository" id="repo"></select><span id="revision"></span><button class="secondary" id="quick" title="Search repository (Ctrl K)" aria-label="Search repository"><i data-lucide="search"></i> <span>Search</span></button><button aria-label="Import repository" id="add"><i data-lucide="plus"></i> <span>Import repository</span></button></header>
 <div id="notice" role="status" hidden></div>
 <div class="wrap"><div class="heading"><h1 id="title">Overview</h1><div id="tools"></div></div><section id="view"></section></div>
 </main>

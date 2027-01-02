@@ -17,6 +17,8 @@ def validate_git(args):
         case ("clone", "--bare", "--depth=50", "--single-branch", "--no-tags", "--", source, dest):
             github(source)
             return Path(dest).is_absolute()
+        case ("rev-list", "--first-parent", "--max-count=51", sha):
+            return re.fullmatch(oid, sha)
         case ("rev-parse", "--verify", "HEAD^{commit}"):
             return True
         case (
@@ -88,6 +90,12 @@ def location(source, refresh=False, checkpoint=None):
             raise ValueError("Invalid managed directory")
         if refresh:
             root.mkdir(exist_ok=True)
+            used = sum(p.lstat().st_size for p in root.rglob("*"))
+            if (
+                shutil.disk_usage(root).free < settings.disk_reserve
+                or used >= settings.clone_budget
+            ):
+                raise ValueError("Repository storage budget")
             with tempfile.TemporaryDirectory(dir=root) as tmp:
 
                 def monitor():
@@ -97,7 +105,11 @@ def location(source, refresh=False, checkpoint=None):
                         size = sum(p.lstat().st_size for p in Path(tmp).rglob("*"))
                     except FileNotFoundError:
                         return  # Git renames temporary packs while receiving.
-                    if size > settings.max_clone_bytes:
+                    if (
+                        size > settings.max_clone_bytes
+                        or used + size > settings.clone_budget
+                        or shutil.disk_usage(root).free < settings.disk_reserve
+                    ):
                         raise ValueError("Clone limit exceeded")
 
                 git(

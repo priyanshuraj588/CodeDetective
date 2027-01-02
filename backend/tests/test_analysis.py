@@ -27,3 +27,14 @@ def test_coverage(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "coverage", {"demo": file})
     assert not coverage_links("demo", "other", ["a.py", "test_a.py"])
     assert coverage_links("demo", "abc", ["a.py", "test_a.py"]) == {"a.py": {2: ["test_a.py"]}}
+
+
+def test_parser_complexity():
+    import pytest
+
+    from backend.app.analysis.ast_parser import parse
+    from backend.app.analysis.worker import isolate
+
+    for parser in (parse, lambda path, body: isolate("parse", path, body)):
+        with pytest.raises(ValueError):
+            parser("x.py", "a+" * 160 + "a")

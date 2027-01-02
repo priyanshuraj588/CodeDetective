@@ -1,5 +1,6 @@
 """Optional local browser regression. Run pytest backend/tests/check_evidence_ui.py with Chromium."""
 
+import os
 from hashlib import sha256
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -56,7 +57,7 @@ def test_evidence_cards():
                 route.abort()
 
     with sync_playwright() as pw:
-        browser = pw.chromium.launch()
+        browser = pw.chromium.launch(channel=os.environ.get("CD_BROWSER", "chrome"))
         page = browser.new_page()
         page.route("**/*", intercept)
         page.goto("http://localhost/", wait_until="networkidle")

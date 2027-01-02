@@ -5,8 +5,7 @@ from subprocess import CalledProcessError
 
 from ..core.config import settings
 from ..ingestion.git_loader import git
-from ..ingestion.source_security import sanitize_source
-from .ast_parser import parse
+from .worker import isolate
 
 
 def _snapshot(root, revision, path):
@@ -19,11 +18,11 @@ def _snapshot(root, revision, path):
         return ""
     except UnicodeError:
         return None
-    return sanitize_source(source)
+    return isolate("history", path, source)
 
 
 def _definitions(body, path):
-    parsed = parse(path, body)
+    parsed = isolate("parse", path, body)
     if parsed["error"]:
         return None
     lines = body.splitlines()
@@ -32,8 +31,8 @@ def _definitions(body, path):
     }
 
 
-def safe_history(root, revision, head, path):
-    before = _snapshot(root, revision + "^", path)
+def safe_history(root, revision, head, path, base=""):
+    before = _snapshot(root, base or revision + "^", path)
     after = _snapshot(root, revision, path)
     current = after if head == revision else _snapshot(root, head, path)
     changed = None
@@ -55,4 +54,38 @@ def safe_history(root, revision, head, path):
                 f"{sha} {i:4d}) {line}"
                 for i, (sha, line) in enumerate(zip(hashes, lines, strict=True), 1)
             )
-    return {"changed_symbols": changed, "diff": diff[:50000], "blame": blame[:50000]}
+    return {
+        "review_plan": midpoint(root, base, revision),
+        "changed_symbols": changed,
+        "diff": diff[:50000],
+        "blame": blame[:50000],
+    }
+
+
+def midpoint(root, base, revision):
+    """Suggest one review point only for a confirmed first-parent interval."""
+    if not base or base == revision:
+        return {"status": "Select two distinct endpoints to plan a static review."}
+    try:
+        chain = (
+            git(root, "rev-list", "--first-parent", "--max-count=51", revision)
+            .decode("ascii")
+            .splitlines()
+        )
+    except (CalledProcessError, UnicodeError):
+        return {"status": "First-parent history unavailable."}
+    if base not in chain or not chain or chain[0] != revision:
+        return {
+            "status": "Base is outside the last 50 first-parent steps. Check ancestry and shallow history."
+        }
+    steps = chain.index(base)
+    if steps == 1:
+        return {
+            "status": "Adjacent first-parent revisions. Inspect the selected change.",
+            "steps": steps,
+        }
+    return {
+        "status": "Review this midpoint and narrow the interval only after independently confirming behavior.",
+        "steps": steps,
+        "midpoint": chain[steps // 2],
+    }

@@ -2,9 +2,11 @@ import asyncio
 import json
 import re
 import shutil
+from importlib.util import find_spec
+from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import text
 
@@ -12,15 +14,17 @@ from ..agents.workflow import run
 from ..analysis.dependency_graph import impact
 from ..analysis.git_analyzer import safe_history
 from ..core.config import settings
-from ..core.security import redact
 from ..database.connection import Commit, File, Investigation, Job, Repository, Session, session
 from ..evidence.integrity import project_report
 from ..ingestion.git_loader import location
-from ..ingestion.indexer import index
+from ..ingestion.indexer import digest, index
 from ..ingestion.source_security import POLICY_VERSION
 from ..llm.ollama_client import available
 from ..retrieval.hybrid_search import context, search
 from ..services.job_manager import pending, request_cancel, submit
+from ..services.maintenance import remove_index
+from ..services.replay import summaries
+from ..services.review import markdown
 
 router = APIRouter(prefix="/api")
 DB = Depends(session)
@@ -42,6 +46,15 @@ def health(db=DB):
         "available": available(),
         "approved": list(map(str, settings.approved)),
         "sandbox": settings.sandbox_enabled,
+        "disk_free_mib": shutil.disk_usage(settings.data).free // 1048576,
+        "max_files": settings.max_files,
+        "jobs": len(pending),
+        "semantic_configured": bool(
+            settings.embeddings
+            and (settings.embeddings / "model.safetensors").is_file()
+            and find_spec("sentence_transformers")
+        ),
+        "faiss_installed": bool(find_spec("faiss")),
     }
 
 
@@ -62,17 +75,22 @@ def ingest(data: Source):
 
 @router.delete("/repositories/{rid}")
 def remove(rid: int, db=DB):
-    if pending:
+    if not remove_index(db, get(db, Repository, rid)):
         raise HTTPException(409, "Wait for active jobs")
-    repo = get(db, Repository, rid)
-    if repo.source.startswith("https://"):
-        path, _ = location(repo.source)
-        if path.is_dir():
-            shutil.rmtree(path)
-    db.execute(text("DELETE FROM chunks WHERE repo=:r"), {"r": rid})
-    db.delete(repo)
-    db.commit()
     return {"deleted": rid}
+
+
+@router.get("/repositories/{rid}/source")
+def source_file(rid: int, path: str = Query(max_length=1024), db=DB):
+    repo = get(db, Repository, rid)
+    if repo.meta.get("source_policy") != POLICY_VERSION:
+        raise HTTPException(409, "Re-index required")
+    file = db.query(File).filter_by(repo=rid, path=path).first()
+    if not file:
+        raise HTTPException(404, "Unknown indexed file")
+    if digest(file.body) != file.digest:
+        raise HTTPException(409, "Index integrity mismatch. Re-index required")
+    return {"path": path, "body": file.body, "digest": file.digest, "head": repo.head}
 
 
 @router.get("/repositories/{rid}/graph")
@@ -90,9 +108,14 @@ def graph(rid: int, db=DB):
 
 
 @router.get("/repositories/{rid}/search")
-def find(rid: int, q: str = Query(min_length=1, max_length=4000), db=DB):
+def find(
+    rid: int,
+    q: str = Query(min_length=1, max_length=4000),
+    mode: Literal["hybrid", "keyword", "semantic"] = "hybrid",
+    db=DB,
+):
     get(db, Repository, rid)
-    return search(db, rid, q, context(db, rid))[0]
+    return search(db, rid, q, context(db, rid), mode)[0]
 
 
 @router.get("/repositories/{rid}/impact")
@@ -102,7 +125,7 @@ def affected(rid: int, target: str, depth: int = Query(4, ge=1, le=12), db=DB):
 
 
 @router.get("/repositories/{rid}/history")
-def history(rid: int, path: str, revision: str = "", db=DB):
+def history(rid: int, path: str, revision: str = "", base: str = "", db=DB):
     repo = get(db, Repository, rid)
     if not db.query(File).filter_by(repo=rid, path=path).first():
         raise ValueError("Unknown file")
@@ -110,11 +133,11 @@ def history(rid: int, path: str, revision: str = "", db=DB):
         raise ValueError("Folder snapshot has no Git history")
     root, _ = location(repo.source)
     commits = [c.info for c in db.query(Commit).filter_by(repo=rid) if path in c.info["files"]]
-    if revision and revision not in [c["hash"] for c in commits]:
+    if any(ref and ref not in [c["hash"] for c in commits] for ref in (revision, base)):
         raise ValueError("Unknown commit")
     if repo.meta.get("source_policy") != POLICY_VERSION:
         raise HTTPException(409, "Re-index required")
-    return {"commits": commits, **safe_history(root, revision or repo.head, repo.head, path)}
+    return {"commits": commits, **safe_history(root, revision or repo.head, repo.head, path, base)}
 
 
 class Report(BaseModel, extra="forbid", strict=True):
@@ -129,11 +152,28 @@ def investigate(rid: int, data: Report, db=DB):
 
 
 @router.get("/repositories/{rid}/replay")
-def list_reports(rid: int, db=DB):
-    return [
-        {"id": r.id, "issue": redact(r.report["issue"])[:100], "status": redact(r.report["status"])}
-        for r in db.query(Investigation).filter_by(repo=rid).order_by(Investigation.id.desc())
-    ]
+def list_reports(
+    rid: int,
+    response: Response,
+    q: str = Query("", max_length=150),
+    offset: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=100),
+    db=DB,
+):
+    if not q.strip():
+        response.headers["X-Total-Count"] = str(
+            db.query(Investigation.id).filter_by(repo=rid).count()
+        )
+    return summaries(db, rid, q.strip(), offset, limit)
+
+
+@router.get("/reports/{key}/markdown")
+def export_markdown(key: int, db=DB):
+    report = project_report(get(db, Investigation, key).report)
+    return PlainTextResponse(
+        markdown(report),
+        headers={"Content-Disposition": f'attachment; filename="investigation-{key}.md"'},
+    )
 
 
 @router.get("/reports/{key}")
@@ -182,3 +222,13 @@ def navigate(rid: int, data: Report, db=DB):
 
     get(db, Repository, rid)
     return roadmap(db, rid, data.issue)
+
+
+@router.get("/demo/history")
+def pricing_timeline(
+    revision: str = Query("", pattern="^([a-f0-9]{40})?$"),
+    base: str = Query("", pattern="^([a-f0-9]{40})?$"),
+):
+    from ..services.demo_history import pricing_history
+
+    return pricing_history(revision, base)
