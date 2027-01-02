@@ -33,7 +33,7 @@ function notice(s) {
     $("notice").textContent = s
 }
 window.onunhandledrejection = e => notice(e.reason.message);
-async function api(path, data, method = data ? "POST" : "GET") {
+async function api(path, data, method = data ? "POST" : "GET", metadata) {
     const res = await fetch("/api" + path, {
         method,
         headers: {
@@ -46,6 +46,7 @@ async function api(path, data, method = data ? "POST" : "GET") {
         let error = await res.json().catch(() => ({}));
         throw Error(typeof error.detail === "string" ? error.detail : "Request failed. Check your input.")
     }
+    if(metadata) metadata.total=Number(res.headers.get("X-Total-Count"));
     return res.json()
 }
 const base = () => "/repositories/" + repo.id;
@@ -134,7 +135,7 @@ function render(html) {
 }
 const art = `<svg viewBox="0 0 400 190" aria-hidden="true"><defs><pattern id="dots" width="15" height="15" patternUnits="userSpaceOnUse"><circle cx="5" cy="5" r="1" fill="#ffffff35"/></pattern></defs><rect width="400" height="190" fill="url(#dots)"/><g stroke="#afa1ff" stroke-width="1.5" fill="none"><path d="M55 52 H114 L155 93 H220 L280 33 H350 M95 157 L158 94 M220 94 L270 144 H360 M316 97 H260 L219 94"/><circle cx="195" cy="89" r="68" stroke-dasharray="4 6"/><circle cx="195" cy="89" r="48" fill="#5640af" stroke="#dedaff" stroke-width="6"/><path d="M231 123l40 40" stroke="#fff" stroke-width="12" stroke-linecap="round"/><path d="M181 77l-13 12 13 12m26-24 13 12-13 12m-7-31-11 38" stroke="#fff" stroke-width="4"/></g>${[[55,52],[95,157],[350,33],[360,144],[316,97]].map(([x,y])=>`<circle cx="${x}" cy="${y}" r="7" fill="#66ead0" stroke="#5446a5" stroke-width="3"/>`).join("")}</svg>`;
 const hero = (title, body, action) => `<div class="hero">${art}<h2>${title}</h2><p>${body}</p>${action}</div>`;
-const replayRows = rs => list(rs, r => row(btn(r.issue, "report", r.id), tag(r.status)), "No investigations saved yet. Start with a symptom or traceback.");
+const replayRows = rs => list(rs, r => row(btn("#"+r.id+" · "+r.issue, "report", r.id), tag(r.status)), "No investigations saved yet. Start with a symptom or traceback.");
 async function show(p, value = "") {
     page = p;
     render('<p role="status">Loading workspace…</p>');
@@ -149,12 +150,13 @@ async function show(p, value = "") {
     const m = repo.meta;
     if (g.reindex_required && !["Overview","Repositories","Replay"].includes(p)) return render(btn("Re-index to apply current filtering", "index", repo.source, "primary"));
     if (p === "Overview") {
-        const rs = await api(base() + "/replay");
+        const summary={};
+        const rs = await api(base() + "/replay?limit=5",undefined,"GET",summary);
         if (page!==p) return;
         $("tools").innerHTML = btn("Re-index", "index", repo.source, "secondary");
-        render(hero("Investigate a bug", "Trace symptoms through your code and inspect the evidence behind each lead.", btn("Start investigation →", "page", "Investigate", "primary")) + systemRow() +
+        render(hero("Investigate a bug", "Trace symptoms through your code and inspect the evidence behind each lead.", btn("Start investigation →", "page", "Investigate", "primary")) + systemRow() + guidedSteps() +
             `<div class="stats">${[["file-code-2","Python files",m.files],["braces","Symbols",m.symbols],["workflow","Relationships",m.edges],["triangle-alert","Diagnostics",m.issues]].map(([i,t,v])=>`<div class="stat"><span class="tile">${icon(i)}</span>${t}<strong>${v}</strong></div>`).join("")}</div>
- <div class="grid"><div class="panel"><h2>${icon("history")} Recent investigations</h2>${replayRows(rs.slice(0,5))}${btn("View all →","page","Replay")}</div><div class="panel"><h2>${icon("network")} Code structure</h2><div class="chart"><canvas id="chart"></canvas></div></div></div>`);
+ <div class="grid"><div class="panel"><h2>${icon("history")} Recent investigations · ${summary.total}</h2>${replayRows(rs.slice(0,5))}${btn("View all →","page","Replay")}</div><div class="panel"><h2>${icon("network")} Code structure</h2><small>${g.nodes.filter(n=>["method","function"].includes(n.kind)).length} functions and methods · ${g.nodes.filter(n=>n.kind==="class").length} classes</small><div class="chart"><canvas id="chart"></canvas></div></div></div>`);
         if (g.reindex_required) $("view").insertAdjacentHTML("afterbegin", "<p>Re-index to apply the current source filtering policy.</p>");
         if (m.scan_diagnostics?.length) $("view").insertAdjacentHTML("beforeend",
             `<details class="panel"><summary>Source filtering (${m.scan_diagnostics.length})</summary>${m.scan_diagnostics.map(d=>row(esc(d.path),tag(d.action)+" "+esc(d.reason))).join("")}</details>`);
@@ -231,7 +233,8 @@ async function show(p, value = "") {
 }
 
 function draw(nodes, edges, click) {
-    const ids = new Set(nodes.map(n => n[0]).slice(0,120));
+    const ids = new Set([...new Set(nodes.map(n => n[0]))].slice(0,120));
+    if (!$("network").previousElementSibling?.classList.contains("fit")) $("network").insertAdjacentHTML("beforebegin",'<div class="fit">'+btn("Fit graph","fit","","secondary")+'</div>');
     cy?.destroy();
     cy = cytoscape({
         container: $("network"),
@@ -279,6 +282,18 @@ function draw(nodes, edges, click) {
                 }
             },
             {
+                selector: 'edge[type="static"], edge[type="related"], edge[type="suggests"]',
+                style: {"line-style":"dashed"}
+            },
+            {
+                selector: 'node[kind="patch"], node[kind="lead"], node[kind="masked"]',
+                style: {"background-color":"#efa957"}
+            },
+            {
+                selector: 'node[kind="verified"]',
+                style: {"background-color":"#38c6b0"}
+            },
+            {
                 selector: ":selected",
                 style: {
                     "background-color": "#ed903c"
@@ -300,28 +315,53 @@ function radar(tests) {
 }
 async function explore(p, value) {
     const impact = p === "Blast radius";
-    if (!impact && repo.head.startsWith("snapshot-")) return render('<div class="panel">This folder snapshot has no Git history. Import a Git repository to see commit diffs and blame.</div>'+btn("Bisect the separate pricing fixture","sandbox","pricing-bisect"));
-    const opts = impact ? [...g.nodes.map(n => n.id),...g.nodes.filter(n=>n.kind==="module").map(n=>n.path)] : g.nodes.filter(n => n.kind === "module").map(n => n.path);
-    render(`<div class="panel"><form class="actions" id="trace"><select aria-label="Target" id="target">${opts.map(o=>`<option>${esc(o)}</option>`).join("")}</select>${impact?'Depth <input type="number" id="depth" min="1" max="12" value="4">':""}<button>${impact?"Trace impact":"Inspect file"}</button></form><div id="details"></div></div>`);
+    const folder=!impact && repo.head.startsWith("snapshot-");
+    if (folder && repo.source!==demo) return render('<div class="panel">This folder snapshot has no Git history. Import an approved Git repository to see commit diffs and blame.</div>');
+    const selectedRepo=repo;
+    const fixture=folder?await api("/demo/history"):null;
+    if (page!==p || repo!==selectedRepo) return;
+    const timeline=fixture?.commits || g.commits;
+    const opts = fixture ? ["pricing.py"] : impact ? [...g.nodes.map(n => n.id),...g.nodes.filter(n=>n.kind==="module").map(n=>n.path)] : g.nodes.filter(n => n.kind === "module").map(n => n.path);
+    const intro=fixture ? `<section class="panel"><h2>Pricing timeline ${tag("Synthetic fixture")}</h2>
+      <p>This separate five-commit Git history illustrates the pricing change. The indexed folder has no commits. Review source differences without running code.</p>
+      ${btn("Review bisection authorization","sandbox","pricing-bisect")}</section>` : "";
+    render(intro+`<div class="panel"><form class="actions" id="trace"><select aria-label="Target" id="target">${opts.map(o=>`<option>${esc(o)}</option>`).join("")}</select>${impact?'Depth <input type="number" id="depth" min="1" max="12" value="4">':""}<button>${impact?"Trace impact":"Inspect file"}</button></form><div id="details"></div></div>`);
     if (value) $("target").value = value;
     else if (impact && opts.includes("pricing.discount_total")) $("target").value = "pricing.discount_total";
     if (!impact) $("trace").insertAdjacentHTML("beforeend",'<select id="compare" aria-label="Compare from revision"></select>');
     function revisions(){
-        if (!impact) $("compare").innerHTML = '<option value="">Compare with parent</option>'+g.commits.filter(c=>c.files.includes($("target").value)).map(c=>`<option value="${esc(c.hash)}">From ${esc(c.hash.slice(0,8))} · ${esc(c.message)}</option>`).join("");
+        if (!impact) $("compare").innerHTML = '<option value="">Compare with parent</option>'+timeline.filter(c=>fixture||c.files.includes($("target").value)).map(c=>`<option value="${esc(c.hash)}">From ${esc(c.hash.slice(0,8))} · ${esc(c.message)}</option>`).join("");
     }
     revisions();
+    if(fixture) $("compare").value=timeline.at(-1).hash;
+    let request=0;
     $("target").onchange = () => { revisions(); $("details").replaceChildren() };
     async function trace(rev = "") {
+        const serial=++request;
         const v = encodeURIComponent($("target").value);
+        const result=$("details");
+        result.textContent="Loading analysis…";
         if (impact) {
             const a = await api(base() + "/impact?target=" + v + "&depth=" + $("depth").value);
-            if (page!==p) return;
-            $("details").innerHTML = `<h2>${a.direct} direct · ${a.affected.length-a.direct} indirect</h2><p>${esc(a.limitations)}</p>${tag(a.classification)} <small>Local 0 · Linked 1–9 · Broad 10+ reachable symbols</small><div id="network"></div><p>${esc(a.files.join(" · "))}</p>${a.affected.slice(0,300).map(n=>row(esc(n.trace.join(" ← ")),tag(n.routes?.join(", ")||n.kind))).join("")}<hr>${radar(a.tests)}`
+            if (serial!==request||!result.isConnected||encodeURIComponent($("target").value)!==v) return;
+            $("details").innerHTML = `<h2>${a.direct} direct · ${a.affected.length-a.direct} indirect</h2><p>${esc(a.limitations)}</p>${tag(a.classification)} <small>Local 0 · Linked 1–9 · Broad 10+ reachable symbols</small><div id="network"></div><p>${esc(a.files.join(" · "))}</p>${a.affected.slice(0,300).map(n=>row(btn(n.trace.join(" ← "),"source",n.path),tag(n.routes?.join(", ")||n.kind))).join("")}<hr>${radar(a.tests)}`
             impactGraph(a,$("target").value)
         } else {
-            const a = await api(base() + "/history?path=" + v + "&revision=" + rev + "&base="+$("compare").value);
-            if (page!==p) return;
-            $("details").innerHTML = "<p>Inspecting "+esc((rev || repo.head).slice(0,9))+" · Select a candidate below. To bisect, identify a passing ancestor and failing revision, then review midpoint changes in an authorized environment. No revisions executed.</p>"+list(a.commits, c => row(btn(c.date+" · "+c.message, "revision", c.hash), tag(c.hash.slice(0, 9)))) + "<p>Changed definitions · " + esc(a.changed_symbols?.join(", ") || "No match") + "</p><h2>Commit diff</h2>" + block(a.diff, "diff") + "<h2>HEAD blame</h2>" + block(a.blame, "plaintext")
+            const endpoint=fixture?"/demo/history?":base()+"/history?path="+v+"&";
+            const a = await api(endpoint+"revision=" + rev + "&base="+$("compare").value);
+            if (serial!==request||!result.isConnected||encodeURIComponent($("target").value)!==v) return;
+            const plan=a.review_plan;
+            result.innerHTML=`<h2>Static revision review ${tag((rev||fixture?.head||repo.head).slice(0,9))}</h2>
+              <p>${esc(plan.status)} ${plan.midpoint?"Suggested midpoint "+tag(plan.midpoint.slice(0,12)):""} No revisions executed.</p>
+              <input type="search" id="filterCommits" aria-label="Filter commits" placeholder="Filter by message, date or revision">
+              <div id="timeline"></div><p>Changed definitions · ${esc(a.changed_symbols?.join(", ")||"No match")}</p>
+              <h2>Commit diff</h2>${block(a.diff,"diff")}<h2>HEAD blame</h2>${block(a.blame,"plaintext")}`;
+            const filter=$("filterCommits");
+            filter.oninput=()=>{
+                const commits=a.commits.filter(c=>(c.date+" "+c.hash+" "+c.message).toLowerCase().includes(filter.value.toLowerCase()));
+                $("timeline").innerHTML=list(commits,c=>row(btn(c.date+" · "+c.message,"revision",c.hash),tag(c.hash.slice(0,9))))
+            };
+            filter.oninput();
             hljs.highlightElement($("details").querySelector("pre code"))
         }
     }
@@ -350,17 +390,20 @@ function evidenceCard(e) {
 }
 
 async function report(id) {
+    const current=$("view").firstElementChild;
     const r = await api("/reports/" + id);
+    if(current && !current.isConnected) return;
     cy?.destroy();
     chart?.destroy();
     page = "Report";
+    document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("active",b.dataset.value==="Replay"));
     $("title").textContent = "Investigation #" + id;
     $("tools").innerHTML = `<a class="primary" href="/api/reports/${id}?download=true">Export JSON</a><a class="secondary primary" href="/api/reports/${id}/markdown">Markdown</a>`;
     render(`<div class="panel">${tag(r.status)} ${tag(r.mode)} ${tag((r.commit_hash || "unknown revision").slice(0,14))}<p>${esc(r.issue)}</p><h2>Ranked leads</h2>
  ${list(r.findings,h=>row(esc(h.hypothesis),tag(h.origin+" · "+h.score)+" "+h.support.map(k=>btn(k,"cite",k)).join(" ")+h.contradicts.map(k=>btn("Against "+k,"cite",k)).join(" ")),"Insufficient evidence. Try an exact function name.")}
  <p>Verification applies to each citation individually. Recorded checks come from a historical report. No tests ran.</p>
  ${r.rejected.length?`<details><summary>Diagnostics</summary>${esc(r.rejected.join(" "))}</details>`:""}</div>
- ${reviewPanel(r)}<div class="panel"><h2>Evidence trail</h2><div id="network"></div>${r.records.map(evidenceCard).join("")}</div>
+ ${reviewPanel(r)}<div class="panel"><h2>Evidence trail</h2><small>Teal · verified excerpt　Amber · masked text or proposal　Dashed · inferred links</small><div id="network"></div>${r.records.map(evidenceCard).join("")}</div>
  <div class="panel">${radar(r.affected.tests||[])}<hr><h2>Related changes</h2>${list(r.history,c=>row(esc(c.message),tag(c.hash.slice(0,8))),"No matching commits.")}<hr><h2>Verification steps</h2>${r.next_steps.map(esc).join(" ")}${r.patch?"<h2>Unverified proposal</h2>"+block(r.patch,"diff"):""}</div>`);
     if (r.review?.baseline) {
         const proof=$("trialHistory");
@@ -385,7 +428,7 @@ async function report(id) {
     })
     r.records.forEach(e => {
         if (!e.evidence_id || !e.symbol_id) return;
-        nodes.push([e.evidence_id, "source"], [e.symbol_id, "symbol"]);
+        nodes.push([e.evidence_id, e.redacted?"masked":e.displayed_verification_status==="verified"?"verified":"historical"], [e.symbol_id, "symbol"]);
         edges.push([e.evidence_id, e.symbol_id, "cites"])
     });
     r.history.forEach(c => {
@@ -416,6 +459,12 @@ document.addEventListener("click", async e => {
         action: a,
         value: v
     } = b.dataset;
+    if(a==="fit" && cy && !cy.destroyed()) cy.fit(undefined,28);
+    if(a==="copySketch"){
+        const text=$("sketch").querySelector("code").textContent;
+        try {await navigator.clipboard.writeText(text);b.textContent="Copied"}
+        catch {notice("Clipboard unavailable. Select the test sketch to copy it manually.")}
+    }
     if (a === "page") await show(v);
     if (a === "sandbox") await show("Sandbox",v);
     if (a === "source") await show("Explorer",v);

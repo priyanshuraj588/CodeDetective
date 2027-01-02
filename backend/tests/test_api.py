@@ -420,6 +420,11 @@ def test_review_and_markdown(client):
     )
     path = "/api/reports/" + str(job["investigation"])
     review = client.get(path).json()["review"]
+    assert "Python syntax" in review["structure"]
+    for prediction in review["alternatives"]:
+        assert prediction["citation"] == review["citation"]
+        assert "test_checkout.py" in prediction["suggested_tests"]
+        assert prediction["status"] == "Unverified prediction"
     assert review["baseline"] == src["digest"]
     assert "+++ b/pricing.py" in review["diff"] and len(review["alternatives"]) == 2
     assert review["tests"] and review["status"] == "unverified"
@@ -712,3 +717,74 @@ def test_indexed_directive_cannot_authorize_or_claim_execution(client, monkeypat
 def test_second_server_cannot_interrupt_active_worker(client):
     with pytest.raises(BlockingIOError), TestClient(app):
         pytest.fail("Second worker entered lifespan")
+
+
+def test_searchable_replay(client, tmp_path, monkeypatch):
+    from backend.app.database.connection import Investigation, Session
+
+    monkeypatch.setattr(settings, "approved", [tmp_path])
+    (tmp_path / "long.py").write_text('def compute():\n    return "' + "x" * 2900 + '"')
+    rid = wait(client, client.post("/api/repositories", json={"source": str(tmp_path)}))[
+        "repository"
+    ]
+    base = f"/api/repositories/{rid}"
+    with Session.begin() as db:
+        for title in ["First incident", "Second failure", "Third incident password=syntheticOnly"]:
+            db.add(Investigation(repo=rid, report={"issue": title, "status": "unverified"}))
+    result = client.get(base + "/replay?limit=1")
+    assert result.headers["x-total-count"] == "3"
+    assert len(result.json()) == 1 and "syntheticOnly" not in result.text
+    assert not client.get(base + "/replay?q=syntheticOnly").json()
+    assert (
+        client.get(base + "/replay?q=INCIDENT&offset=1&limit=1").json()[0]["issue"]
+        == "First incident"
+    )
+    assert client.get(base + "/replay?limit=101").status_code == 422
+    from hashlib import sha256
+
+    hit = client.get(base + "/search?q=compute").json()[0]
+    assert hit["truncated"] and hit["content_hash"] != hit["displayed_content_hash"]
+    assert sha256(hit["excerpt"].encode()).hexdigest() == hit["displayed_content_hash"]
+
+
+def test_first_parent_review(client, tmp_path, monkeypatch):
+    repo = Repo.init(tmp_path)
+    monkeypatch.setattr(settings, "approved", [tmp_path])
+    author = Actor("Demo", "demo@example.org")
+    commits = []
+    for i in range(3):
+        (tmp_path / "fees.py").write_text(f"def fees(): return {i}")
+        repo.index.add(["fees.py"])
+        commits.append(repo.index.commit(f"Change {i}", author=author, committer=author).hexsha)
+    rid = wait(client, client.post("/api/repositories", json={"source": str(tmp_path)}))[
+        "repository"
+    ]
+
+    def plan(start, end):
+        return client.get(
+            f"/api/repositories/{rid}/history",
+            params={"path": "fees.py", "base": commits[start], "revision": commits[end]},
+        ).json()["review_plan"]
+
+    assert plan(0, 2)["midpoint"] == commits[1]
+    assert plan(1, 2)["steps"] == 1
+    assert "midpoint" not in plan(2, 0)
+    assert repo.head.commit.hexsha == commits[-1] and not repo.is_dirty()
+
+
+def test_static_pricing_history(client, monkeypatch):
+    def forbidden(*args, **kwargs):
+        pytest.fail("Static fixture requested execution")
+
+    monkeypatch.setattr("backend.app.sandbox.executor.docker", forbidden)
+    url = "/api/demo/history"
+    timeline = client.get(url).json()
+    assert timeline["fixture"] == "pricing-v1"
+    ids = [c["hash"] for c in timeline["commits"]]
+    assert len(ids) == 5 and ids[0] == timeline["head"]
+    review = client.get(url, params={"base": ids[-1]}).json()
+    assert review["review_plan"]["midpoint"] == ids[2]
+    assert "-    return subtotal - subtotal * percent" in review["diff"]
+    assert "subtotal - percent" in review["blame"]
+    assert client.get(url + "?revision=HEAD").status_code == 422
+    assert client.get(url + "?revision=" + "0" * 40).status_code == 400

@@ -70,6 +70,10 @@ def test_workspace(tmp_path, monkeypatch):
             page.locator("#menu").click()
             assert not page.locator("nav").is_visible()
             page.locator("#menu").click()
+            open_page("Git history")
+            page.get_by_text("Synthetic fixture").wait_for()
+            page.locator("#details pre").first.filter(has_text="subtotal * percent").wait_for()
+            assert page.locator("#timeline button").count() == 5
             open_page("Explorer")
             page.get_by_text("pricing.py", exact=True).first.click()
             page.locator("#sourceView pre").filter(has_text="subtotal - percent").wait_for()
@@ -77,6 +81,12 @@ def test_workspace(tmp_path, monkeypatch):
                 open_page(name)
                 page.wait_for_selector("#network canvas")
                 assert page.evaluate("cy.edges().length") > 0
+            open_page("Code DNA")
+            page.select_option("#relation", "CALLS")
+            assert page.evaluate(
+                "cy.edges().length>0 && cy.edges().every(e=>e.data('type')==='CALLS')"
+            )
+            page.get_by_text("Fit graph", exact=True).click()
             for _ in range(2):
                 open_page("Investigate")
                 page.locator("#issueForm button").click()
@@ -90,6 +100,11 @@ def test_workspace(tmp_path, monkeypatch):
                 if download.value.suggested_filename.endswith(".json"):
                     assert json.loads(content)["mode"] == "deterministic"
             open_page("Replay")
+            page.fill("#filterReports input", "unknown issue")
+            page.locator("#filterReports button").click()
+            page.get_by_text("No matching investigations.").wait_for()
+            page.fill("#filterReports input", "DISCOUNT_TOTAL")
+            page.locator("#filterReports button").click()
             page.locator("#comparison button").click()
             page.wait_for_selector("#comparisonResult article")
             open_page("Sandbox")
@@ -100,6 +115,8 @@ def test_workspace(tmp_path, monkeypatch):
             page.wait_for_selector("#chart")
             open_page("Git history")
             page.get_by_text("HEAD blame").wait_for()
+            page.fill("#filterCommits", "percent / 100")
+            assert page.locator("#timeline button").count() == 1
             page.locator("#compare").select_option(index=2)
             with page.expect_response(
                 lambda r: "/history?" in r.url and "base=" in r.url

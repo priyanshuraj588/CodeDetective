@@ -596,3 +596,33 @@ article {padding:17px 0;border-top:1px solid var(--line);min-width:0}
     .hero>svg {display:none}
     .hero p {max-width:100%}
 }
+
+/* Workspace controls */
+.hero {background:linear-gradient(108deg,#102735,#123e46);border-color:#26545a}
+.hero svg {filter:hue-rotate(-76deg)}
+.brand span,button:not(.link,.secondary),a.primary:not(.secondary) {background:#08766c;color:#fff}
+nav button:not(.link,.secondary){background:transparent;color:var(--muted)}
+nav button.active:not(.secondary),nav button:hover:not(.secondary) {background:#153638;color:#96f6e1}
+button.link,.rowitem .link {color:#73dfce}
+.hero button.primary {background:#94efdc;color:#0a3031}
+.guide {display:flex;gap:12px 20px;flex-wrap:wrap;align-items:center;border-block:1px solid var(--line);padding:10px 0;margin-bottom:16px;font-size:13px}
+.guide .link {padding:2px 0}
+.fit {display:flex;justify-content:flex-end;margin-top:6px}
+.fit button {padding:5px 11px;font-size:13px}
+.alternative {padding:14px;background:#0f1928;border:1px solid var(--line);border-radius:9px}
+.alternative h3 {margin:10px 0;font-size:17px}
+.alternative p {margin:9px 0}
+#filterReports,#comparison {margin-block:12px}
+#comparison select {max-width:100%;flex:1 1 230px}
+#comparisonResult article {overflow-wrap:anywhere}
+#timeline {max-height:300px;overflow:auto}
+#filterCommits {width:min(100%,420px)}
+#filterReports input {flex:1 1 210px;max-width:100%}
+#archives .rowitem .link {text-align:left}
+#trace {align-items:center}
+#trace select {max-width:100%;flex:1 1 220px}
+#trace #compare {order:-1}
+#trace #target {order:-2}
+#trace button {order:1}
+#depth {max-width:5rem}
+#view .guide .link {text-align:left}

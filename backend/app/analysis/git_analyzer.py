@@ -54,4 +54,38 @@ def safe_history(root, revision, head, path, base=""):
                 f"{sha} {i:4d}) {line}"
                 for i, (sha, line) in enumerate(zip(hashes, lines, strict=True), 1)
             )
-    return {"changed_symbols": changed, "diff": diff[:50000], "blame": blame[:50000]}
+    return {
+        "review_plan": midpoint(root, base, revision),
+        "changed_symbols": changed,
+        "diff": diff[:50000],
+        "blame": blame[:50000],
+    }
+
+
+def midpoint(root, base, revision):
+    """Suggest one review point only for a confirmed first-parent interval."""
+    if not base or base == revision:
+        return {"status": "Select two distinct endpoints to plan a static review."}
+    try:
+        chain = (
+            git(root, "rev-list", "--first-parent", "--max-count=51", revision)
+            .decode("ascii")
+            .splitlines()
+        )
+    except (CalledProcessError, UnicodeError):
+        return {"status": "First-parent history unavailable."}
+    if base not in chain or not chain or chain[0] != revision:
+        return {
+            "status": "Base is outside the last 50 first-parent steps. Check ancestry and shallow history."
+        }
+    steps = chain.index(base)
+    if steps == 1:
+        return {
+            "status": "Adjacent first-parent revisions. Inspect the selected change.",
+            "steps": steps,
+        }
+    return {
+        "status": "Review this midpoint and narrow the interval only after independently confirming behavior.",
+        "steps": steps,
+        "midpoint": chain[steps // 2],
+    }

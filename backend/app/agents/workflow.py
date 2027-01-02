@@ -149,7 +149,7 @@ def run(rid, issue, ai, progress):
         step("Archive report")
         report = dict(
             **state,
-            review=static_review(state, files),
+            review=static_review(state, ctx),
             issue=issue,
             commit_hash=repo.head,
             repository_id=rid,

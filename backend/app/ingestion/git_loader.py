@@ -17,6 +17,8 @@ def validate_git(args):
         case ("clone", "--bare", "--depth=50", "--single-branch", "--no-tags", "--", source, dest):
             github(source)
             return Path(dest).is_absolute()
+        case ("rev-list", "--first-parent", "--max-count=51", sha):
+            return re.fullmatch(oid, sha)
         case ("rev-parse", "--verify", "HEAD^{commit}"):
             return True
         case (

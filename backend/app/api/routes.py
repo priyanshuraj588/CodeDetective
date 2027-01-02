@@ -5,7 +5,7 @@ import shutil
 from importlib.util import find_spec
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from fastapi.responses import JSONResponse, PlainTextResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import text
@@ -14,7 +14,6 @@ from ..agents.workflow import run
 from ..analysis.dependency_graph import impact
 from ..analysis.git_analyzer import safe_history
 from ..core.config import settings
-from ..core.security import redact
 from ..database.connection import Commit, File, Investigation, Job, Repository, Session, session
 from ..evidence.integrity import project_report
 from ..ingestion.git_loader import location
@@ -24,6 +23,7 @@ from ..llm.ollama_client import available
 from ..retrieval.hybrid_search import context, search
 from ..services.job_manager import pending, request_cancel, submit
 from ..services.maintenance import remove_index
+from ..services.replay import summaries
 from ..services.review import markdown
 
 router = APIRouter(prefix="/api")
@@ -152,11 +152,19 @@ def investigate(rid: int, data: Report, db=DB):
 
 
 @router.get("/repositories/{rid}/replay")
-def list_reports(rid: int, db=DB):
-    return [
-        {"id": r.id, "issue": redact(r.report["issue"])[:100], "status": redact(r.report["status"])}
-        for r in db.query(Investigation).filter_by(repo=rid).order_by(Investigation.id.desc())
-    ]
+def list_reports(
+    rid: int,
+    response: Response,
+    q: str = Query("", max_length=150),
+    offset: int = Query(0, ge=0),
+    limit: int = Query(50, ge=1, le=100),
+    db=DB,
+):
+    if not q.strip():
+        response.headers["X-Total-Count"] = str(
+            db.query(Investigation.id).filter_by(repo=rid).count()
+        )
+    return summaries(db, rid, q.strip(), offset, limit)
 
 
 @router.get("/reports/{key}/markdown")
@@ -214,3 +222,13 @@ def navigate(rid: int, data: Report, db=DB):
 
     get(db, Repository, rid)
     return roadmap(db, rid, data.issue)
+
+
+@router.get("/demo/history")
+def pricing_timeline(
+    revision: str = Query("", pattern="^([a-f0-9]{40})?$"),
+    base: str = Query("", pattern="^([a-f0-9]{40})?$"),
+):
+    from ..services.demo_history import pricing_history
+
+    return pricing_history(revision, base)

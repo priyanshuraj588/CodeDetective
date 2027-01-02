@@ -31,7 +31,11 @@ def semantic(query, nodes, files):
     if len(nodes) > 3000:
         raise ValueError("Semantic symbol limit")
     names = list(nodes)
-    chunks = [(files[n["path"]], excerpt(n, files)[:4000]) for n in nodes.values()]
+    lines = {path: f.body.splitlines() for path, f in files.items()}
+    chunks = [
+        (files[n["path"]], "\n".join(lines[n["path"]][n["start"] - 1 : n["end"]])[:4000])
+        for n in nodes.values()
+    ]
     return [names[i] for i in retrieve(query, chunks)]
 
 
@@ -60,6 +64,7 @@ def search(db, rid, query, ctx, mode="hybrid"):
     def priority(k):
         return (k.split(".")[-1].lower() not in identifiers, nodes[k]["kind"] == "module")
 
+    hits = list(dict.fromkeys(k for k in hits if k in nodes))
     hits.sort(key=priority)
     lists = {"keyword": hits}
     if settings.embeddings and mode != "keyword":
@@ -98,15 +103,20 @@ def search(db, rid, query, ctx, mode="hybrid"):
         for i, k in enumerate(ranking, 1):
             scores[k] += 1 / (60 + i)
     revision = db.get(Repository, rid).head
-    return [
-        dict(
-            nodes[k],
-            repository_id=rid,
-            commit_hash=revision,
-            content_hash=digest(excerpt(nodes[k], files)),
-            score=round(score, 5),
-            channels=[c for c, lst in lists.items() if k in lst],
-            excerpt=excerpt(nodes[k], files)[:2500],
+    results = []
+    for k, score in scores.most_common(30):
+        body = excerpt(nodes[k], files)
+        results.append(
+            dict(
+                nodes[k],
+                repository_id=rid,
+                commit_hash=revision,
+                content_hash=digest(body),
+                displayed_content_hash=digest(body[:2500]),
+                truncated=len(body) > 2500,
+                score=round(score, 5),
+                channels=[c for c, lst in lists.items() if k in lst],
+                excerpt=body[:2500],
+            )
         )
-        for k, score in scores.most_common(30)
-    ], list(lists)
+    return results, list(lists)
